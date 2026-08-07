@@ -1,0 +1,73 @@
+"""FastAPI app: the JSON API and the frontend, served from one origin.
+
+One origin is deliberate — opening index.html as a file:// URL would make the
+browser block requests to the local server (CORS). Serving both from
+localhost:8000 avoids that without any exemptions.
+
+Polling rather than one long request, because synthesis takes one to several
+minutes and a single long HTTP request can hit a browser timeout after the
+cost has already been incurred.
+"""
+
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from backend import cache, config, jobs
+
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
+
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+
+app = FastAPI(title="URL to Podcast")
+
+
+class ProcessRequest(BaseModel):
+    url: str
+    voice: str = config.DEFAULT_VOICE
+
+
+@app.post("/process")
+def process(request: ProcessRequest) -> dict:
+    # Reject an unknown voice here rather than passing it through to Google,
+    # which would answer with an error the user cannot interpret.
+    if request.voice not in config.VOICES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown voice. Choose one of: {', '.join(config.VOICES)}",
+        )
+    url = request.url.strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400, detail="URL must start with http:// or https://"
+        )
+    job = jobs.start(url, request.voice)
+    return {"job_id": job.id}
+
+
+@app.get("/status/{job_id}")
+def status(job_id: str) -> dict:
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown job")
+    return jobs.snapshot(job)
+
+
+@app.get("/audio/{audio_id}")
+def audio_file(audio_id: str) -> FileResponse:
+    if not cache.is_valid_key(audio_id):
+        raise HTTPException(status_code=400, detail="Invalid audio id")
+    path = cache.audio_path(audio_id)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Unknown audio id")
+    return FileResponse(path, media_type="audio/wav")
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(FRONTEND, media_type="text/html")
