@@ -6,6 +6,7 @@ AUTH_EXPIRED = (
     "Please run: gcloud auth application-default login"
 )
 SYNTHESIS_FAILED = "Speech synthesis failed. Please try again."
+FFMPEG_MISSING = "ffmpeg is not installed. Please run: brew install ffmpeg"
 
 # Substrings that identify an expired Application Default Credentials session.
 # The raw failure is an opaque HTTP 401, so we match on what the SDKs actually

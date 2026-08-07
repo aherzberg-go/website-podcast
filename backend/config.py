@@ -25,6 +25,19 @@ DEFAULT_VOICE = "Iapetus"
 LANGUAGE_CODE = "de-DE"
 SAMPLE_RATE = 24_000
 
+# Stored audio is MP3, not WAV: a 16-minute episode drops from 45 MB to 8.0 MB
+# (measured), which is the difference between a pleasant and a painful download
+# on a phone. Constant bitrate keeps byte-offset seeking linear, so the player
+# can seek without a Xing header.
+MP3_BITRATE = "64k"
+
+# Bars in the player's waveform.
+WAVEFORM_BUCKETS = 64
+
+# Output language. Only German until Phase 3 makes this a real choice, but the
+# cache keys carry it from the start so they never have to be rewritten.
+DEFAULT_LANGUAGE = "de"
+
 # The API rejects input.text above 4,000 bytes with a hard error. 3,800 is the
 # safety margin. Bytes, not characters: umlauts are two bytes in UTF-8.
 MAX_CHUNK_BYTES = 3_800
