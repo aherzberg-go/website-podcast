@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>URL zu Podcast</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; line-height: 1.6;
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 1.5rem; }
+  .row { display: flex; gap: .5rem; margin-bottom: 1rem; }
+  input[type=url] { flex: 1; padding: .6rem .7rem; font-size: 1rem;
+    border: 1px solid #8884; border-radius: .4rem; background: transparent; color: inherit; }
+  button { padding: .6rem 1.2rem; font-size: 1rem; border-radius: .4rem;
+    border: 1px solid #8884; cursor: pointer; background: #8882; color: inherit; }
+  button:disabled { opacity: .5; cursor: default; }
+  fieldset { border: 0; padding: 0; margin: 0 0 1rem; display: flex; gap: 1rem; align-items: center; }
+  #status { min-height: 1.6rem; color: #888; }
+  #status.error { color: #c0392b; }
+  progress { width: 100%; height: .4rem; margin: .5rem 0 1rem; }
+  audio { width: 100%; margin-top: .5rem; }
+  details { margin-top: 1.5rem; }
+  #text { white-space: pre-wrap; margin-top: .75rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <h1>URL zu Podcast</h1>
+
+  <div class="row">
+    <input type="url" id="url" placeholder="https://…" autocomplete="off">
+    <button id="start">Start</button>
+  </div>
+
+  <fieldset id="voices">
+    <label><input type="radio" name="voice" value="Iapetus" checked> Iapetus</label>
+    <label><input type="radio" name="voice" value="Umbriel"> Umbriel</label>
+  </fieldset>
+
+  <p id="status"></p>
+  <progress id="progress" value="0" max="1" hidden></progress>
+
+  <audio id="player" controls hidden></audio>
+
+  <details id="transcript" hidden>
+    <summary>Text zum Mitlesen</summary>
+    <div id="text"></div>
+  </details>
+
+<script>
+const urlInput = document.getElementById('url');
+const startButton = document.getElementById('start');
+const statusLine = document.getElementById('status');
+const progressBar = document.getElementById('progress');
+const player = document.getElementById('player');
+const transcript = document.getElementById('transcript');
+const textPanel = document.getElementById('text');
+
+let pollTimer = null;
+
+function setBusy(busy) {
+  startButton.disabled = busy;
+  urlInput.disabled = busy;
+  document.querySelectorAll('input[name=voice]').forEach(r => r.disabled = busy);
+}
+
+function fail(message) {
+  clearInterval(pollTimer);
+  statusLine.textContent = message;
+  statusLine.classList.add('error');
+  progressBar.hidden = true;
+  setBusy(false);
+}
+
+async function start() {
+  const url = urlInput.value.trim();
+  if (!url) return;
+
+  clearInterval(pollTimer);
+  statusLine.classList.remove('error');
+  statusLine.textContent = 'Starting…';
+  progressBar.hidden = false;
+  progressBar.value = 0;
+  player.hidden = true;
+  transcript.hidden = true;
+  setBusy(true);
+
+  const voice = document.querySelector('input[name=voice]:checked').value;
+
+  let response;
+  try {
+    response = await fetch('/process', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url, voice})
+    });
+  } catch (e) {
+    return fail('Server not reachable. Is it still running?');
+  }
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    return fail(body.detail || 'Request rejected.');
+  }
+
+  const {job_id} = await response.json();
+  pollTimer = setInterval(() => poll(job_id), 1000);
+  poll(job_id);
+}
+
+async function poll(jobId) {
+  let response;
+  try {
+    response = await fetch(`/status/${jobId}`);
+  } catch (e) {
+    return fail('Server not reachable. Is it still running?');
+  }
+  if (!response.ok) return fail('Job not found.');
+
+  const job = await response.json();
+  statusLine.textContent = job.stage || job.state;
+  progressBar.value = job.progress || 0;
+
+  if (job.state === 'error') return fail(job.error || 'Something went wrong.');
+
+  if (job.state === 'done') {
+    clearInterval(pollTimer);
+    progressBar.hidden = true;
+    setBusy(false);
+    player.src = `/audio/${job.audio_id}`;
+    player.hidden = false;
+    textPanel.textContent = job.text || '';
+    transcript.hidden = false;
+  }
+}
+
+startButton.addEventListener('click', start);
+urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+</script>
+</body>
+</html>
