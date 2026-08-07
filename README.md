@@ -1,0 +1,71 @@
+# URL to Podcast
+
+Paste a URL, get the article as German, podcast-style narration. Local
+prototype, one user, no deployment.
+
+## Requirements
+
+- Python ≥ 3.13 (built and tested on 3.14.6)
+- `uv`
+- Google Cloud Application Default Credentials for project
+  `go-de-internal-aherzberg`
+
+## Run
+
+```bash
+uv sync
+uv run uvicorn backend.main:app --port 8000
+```
+
+Then open <http://localhost:8000>.
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+No test makes a network call.
+
+## When credentials expire
+
+The GCP account is subject to a session policy, so credentials expire
+regularly. The app says so explicitly; the fix is:
+
+```bash
+gcloud auth application-default login
+```
+
+## Cost
+
+Roughly €0.08 per five-minute article — a few cents for the text step, about
+$0.90 per hour of synthesized audio. Nothing is charged when idle.
+
+## Cache
+
+Finished work is stored in `backend/cache/`, keyed by URL (text) and by
+URL + voice (audio). To clear it, delete the folder.
+
+## How it works
+
+1. `gemini-3.6-flash` on Vertex AI retrieves the article with the URL-context
+   tool and rewrites it as German narration.
+2. The text is split into chunks of at most 3,800 **bytes** (the speech API
+   rejects anything over 4,000; German umlauts are two bytes each).
+3. Each chunk goes to the Cloud Text-to-Speech `v1beta1` API with
+   `gemini-2.5-flash-tts`. Chunks are synthesized concurrently, four at a
+   time, and reassembled in their original order.
+4. The WAV chunks are concatenated with the standard-library `wave` module.
+
+If the URL cannot be retrieved, the job aborts before the speech step. This
+matters more than it looks: on a failed retrieval the model will happily
+produce fluent, entirely invented narration, and the text gives no sign of it.
+Only the retrieval status field does.
+
+## Not every site can be retrieved
+
+Gemini's URL-context tool fetches the page itself, and some sites refuse it.
+Observed on 2026-08-07: `martinfowler.com` and `simonwillison.net` work,
+`jvns.ca` and `blog.pragmaticengineer.com` return a retrieval error. There is
+no fallback scraper — that is deliberate, and out of scope for this version.
+When a site refuses, you get a clear error rather than a fabricated article.
