@@ -23,8 +23,9 @@ def stub_pipeline(monkeypatch):
         calls["fetch"] += 1
         return "Erster Absatz.\n\nZweiter Absatz."
 
-    # Note the `language` parameter: jobs.run now passes it positionally.
-    def fake_synth(chunks, voice, language="de", on_progress=None):
+    # Note the `language` parameter: jobs.run now passes it positionally, and
+    # `scope` — the episode key the chunk scratch is filed under.
+    def fake_synth(chunks, voice, language="de", on_progress=None, scope=""):
         calls["synth"] += 1
         for index in range(len(chunks)):
             if on_progress:
@@ -223,12 +224,15 @@ def test_scratch_chunks_are_cleared_once_the_episode_is_stored(monkeypatch):
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
     )
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
-    cache.write_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de"), b"scratch")
+    # Chunk scratch is filed under the episode it belongs to.
+    scope = store.audio_key("https://example.com/a", "Iapetus", "de")
+    chunk_id = cache.chunk_key("Ein Satz.", "Iapetus", "de")
+    cache.write_chunk(chunk_id, b"scratch", scope)
 
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus")
 
-    assert cache.read_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de")) is None
+    assert cache.read_chunk(chunk_id, scope) is None
 
 
 def test_an_already_stored_episode_skips_synthesis_entirely(monkeypatch):
@@ -239,13 +243,79 @@ def test_an_already_stored_episode_skips_synthesis_entirely(monkeypatch):
     monkeypatch.setattr(jobs.tts_agent, "synthesize_all", must_not_run)
 
     key = store.audio_key("https://example.com/a", "Iapetus", "de")
+    # A *complete* stored episode is both halves: the MP3 and its record.
+    # Audio alone is a half-written episode, and that must be rebuilt rather
+    # than skipped — see test_an_mp3_without_its_metadata_record_is_rebuilt.
     store.save_audio(key, b"already here")
+    store.save_meta(store.Episode(key=key, url="https://example.com/a"))
 
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus")
 
     assert job.state == "done"
     assert job.audio_id == key
+
+
+def test_one_job_finishing_does_not_destroy_another_jobs_paid_for_scratch(monkeypatch):
+    # Two /process requests at once is reachable from two browser tabs. If the
+    # first to finish wipes the shared scratch, the second has to re-pay for
+    # chunks it already bought — the exact loss the chunk cache prevents.
+    from backend import cache
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
+
+    other = store.audio_key("https://example.com/still-running", "Umbriel", "de")
+    other_chunk = cache.chunk_key("Ein langsamer Absatz.", "Umbriel", "de")
+    cache.write_chunk(other_chunk, b"schon bezahlt", other)
+
+    jobs.run(jobs.create(), "https://example.com/a", "Iapetus")
+
+    assert cache.read_chunk(other_chunk, other) == b"schon bezahlt"
+
+
+def test_an_mp3_without_its_metadata_record_is_rebuilt(monkeypatch):
+    # The instance can go down between the two writes. Short-circuiting on the
+    # MP3 alone means the episode never gets a record and stays permanently
+    # invisible to the library, while the job still reports success.
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
+
+    key = store.audio_key("https://example.com/a", "Iapetus", "de")
+    store.save_audio(key, b"audio but no record")
+    assert store.load_meta(key) is None
+
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert job.state == "done"
+    assert store.load_meta(key) is not None
+    assert [e.key for e in store.list_meta()] == [key]
+
+
+def test_a_failure_writing_metadata_leaves_no_orphan_mp3(monkeypatch):
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
+    monkeypatch.setattr(
+        jobs.encode, "peaks", lambda *a, **k: (_ for _ in ()).throw(ValueError("boom"))
+    )
+
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert job.state == "error"
+    key = store.audio_key("https://example.com/a", "Iapetus", "de")
+    assert not store.has_audio(key)  # no half-stored episode survives
+    assert store.load_meta(key) is None
 
 
 def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):

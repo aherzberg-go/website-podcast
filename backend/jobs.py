@@ -148,7 +148,10 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         job.text = text
 
         audio_id = store.audio_key(url, voice, language)
-        if not store.has_audio(audio_id):
+        # Both halves have to be there, not just the audio. An MP3 whose
+        # metadata write never landed is an episode the library cannot see, and
+        # short-circuiting on the file alone means nothing would ever repair it.
+        if not (store.has_audio(audio_id) and store.load_meta(audio_id) is not None):
             chunks = audio.chunk_text(text)
             logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), voice)
 
@@ -161,7 +164,7 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
             job.stage = STAGES["synthesizing"].format(done=0, total=len(chunks))
             job.progress = _FETCH_SHARE
             blobs = tts_agent.synthesize_all(
-                chunks, voice, language, on_progress=report
+                chunks, voice, language, on_progress=report, scope=audio_id
             )
 
             job.stage = STAGES["encoding"]
@@ -172,19 +175,26 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
             # Audio first, then metadata: a record pointing at a file that does
             # not exist is worse than a file with no record.
             store.save_audio(audio_id, mp3)
-            store.save_meta(
-                _episode(
-                    audio_id,
-                    url,
-                    voice,
-                    language,
-                    text,
-                    wav,
-                    mp3,
-                    [encode.blob_seconds(blob) for blob in blobs],
+            try:
+                store.save_meta(
+                    _episode(
+                        audio_id,
+                        url,
+                        voice,
+                        language,
+                        text,
+                        wav,
+                        mp3,
+                        [encode.blob_seconds(blob) for blob in blobs],
+                    )
                 )
-            )
-            cache.clear_chunks()
+            except BaseException:
+                # BaseException on purpose: a shutdown signal is exactly the
+                # case worth cleaning up after. Half an episode must not
+                # survive the failure that produced it.
+                store.delete(audio_id)
+                raise
+            cache.clear_chunks(audio_id)
 
         job.audio_id = audio_id
         job.stage = STAGES["done"]

@@ -11,9 +11,12 @@ later moves to Cloud Storage and Firestore.
 No expiry, no management UI — deleting the folder is enough.
 """
 
+import contextlib
 import hashlib
+import os
 import re
 import shutil
+import uuid
 from pathlib import Path
 
 from backend import config
@@ -53,6 +56,30 @@ def is_valid_key(key: str) -> bool:
     return bool(_KEY_PATTERN.match(key))
 
 
+def write_bytes_atomic(path: Path, data: bytes) -> None:
+    """Write `data` to `path` so that no reader can ever see a partial file.
+
+    A plain write truncates the target first, so a process killed partway
+    through leaves a short file under the *final* name — and nothing
+    downstream can tell that apart from a complete one. Writing to a
+    temporary name and renaming means a kill leaves either the old state or
+    the whole new file: `os.replace` is atomic within a filesystem.
+
+    The temporary name is unique per write because two threads can legitimately
+    write the same key at once (chunk keys are content-addressed, so a repeated
+    paragraph maps to one key). Sharing a temporary name would let one writer
+    rename another's half-written file into place — the very bug this prevents.
+
+    Public because store.py needs the same guarantee for episode MP3s.
+    """
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)  # no-op once the rename succeeded
+
+
 def _directory() -> Path:
     config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
     return config.CACHE_DIR
@@ -76,19 +103,52 @@ def write_text(key: str, text: str) -> None:
     text_path(key).write_text(text, encoding="utf-8")
 
 
-def chunk_path(key: str) -> Path:
-    return _chunk_directory() / f"{key}.pcm"
+def chunk_path(key: str, scope: str = "") -> Path:
+    """Where one chunk lives.
+
+    `scope` is the owning episode's key, so each job's scratch sits in its own
+    subdirectory. Two jobs can run at once (two browser tabs is enough), and
+    one finishing must not be able to delete chunks the other has already paid
+    for. Resumability is unaffected: the same URL, voice and language produce
+    the same scope, so a re-run still finds its own chunks.
+    """
+    directory = _chunk_directory() / scope if scope else _chunk_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / f"{key}.pcm"
 
 
-def read_chunk(key: str) -> bytes | None:
-    path = chunk_path(key)
-    return path.read_bytes() if path.exists() else None
+def read_chunk(key: str, scope: str = "") -> bytes | None:
+    """A finished chunk, or None when there is nothing usable to reuse.
+
+    An empty file counts as nothing. It is what a truncating write leaves
+    behind if it is interrupted before any bytes land, and returning b"" would
+    splice silence into the episode where a paragraph belongs — while the job
+    still reported success.
+    """
+    path = chunk_path(key, scope)
+    if not path.exists():
+        return None
+    return path.read_bytes() or None
 
 
-def write_chunk(key: str, data: bytes) -> None:
-    chunk_path(key).write_bytes(data)
+def write_chunk(key: str, data: bytes, scope: str = "") -> None:
+    """Store one chunk. Atomic, so an interrupted write leaves no half chunk
+    that the next run would mistake for finished audio."""
+    write_bytes_atomic(chunk_path(key, scope), data)
 
 
-def clear_chunks() -> None:
-    """Drop the scratch chunks once an episode is assembled and stored."""
+def clear_chunks(scope: str = "") -> None:
+    """Drop scratch chunks once an episode is assembled and stored.
+
+    Scoped to one episode. An unscoped call still clears everything, which is
+    what a "wipe the scratch" operation should do, but the pipeline always
+    names its own scope so a finishing job cannot touch a running one.
+    """
+    if scope:
+        shutil.rmtree(_chunk_directory() / scope, ignore_errors=True)
+        # Leaves no empty chunks/ behind — but only once no other job needs it,
+        # since rmdir on a non-empty directory fails and is ignored.
+        with contextlib.suppress(OSError):
+            config.CHUNK_DIR.rmdir()
+        return
     shutil.rmtree(config.CHUNK_DIR, ignore_errors=True)

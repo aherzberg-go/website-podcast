@@ -71,7 +71,12 @@ def synthesize_chunk(
     if response.status_code in _RETRY_STATUSES:
         raise errors.TransientError(f"HTTP {response.status_code}")
     response.raise_for_status()
-    return base64.b64decode(response.json()["audioContent"])
+    blob = base64.b64decode(response.json().get("audioContent") or "")
+    if not blob:
+        # A 200 carrying no audio must be retried, not cached: an empty blob
+        # would be stored as permanent silence for that paragraph.
+        raise errors.TransientError("empty audioContent")
+    return blob
 
 
 def _with_retries(call, sleep) -> bytes:
@@ -114,6 +119,7 @@ def synthesize_all(
     on_progress=None,
     synth=None,
     sleep=time.sleep,
+    scope: str = "",
 ) -> list[bytes]:
     """Synthesize all chunks concurrently, returning them in ORIGINAL order.
 
@@ -131,19 +137,19 @@ def synthesize_all(
         return []
 
     token = access_token() if synth is synthesize_chunk else "test-token"
-    results: list[bytes | None] = [None] * len(chunks)
+    results: list[bytes] = [b""] * len(chunks)
     completed = 0
 
     def run(text: str) -> bytes:
         key = cache.chunk_key(text, voice, language)
-        cached = cache.read_chunk(key)
-        if cached is not None:
+        cached = cache.read_chunk(key, scope)
+        if cached:  # an empty cache entry is a miss, not a finished chunk
             logger.info("Chunk served from cache")
             return cached
         blob = _with_retries(
             lambda: synth(text, voice, token, config.LANGUAGE_CODE), sleep
         )
-        cache.write_chunk(key, blob)
+        cache.write_chunk(key, blob, scope)
         return blob
 
     with ThreadPoolExecutor(max_workers=config.TTS_CONCURRENCY) as pool:
@@ -155,4 +161,14 @@ def synthesize_all(
             if on_progress:
                 on_progress(completed, len(chunks))
 
-    return [blob for blob in results if blob is not None]
+    # Every chunk must have produced audio. Dropping the empty ones instead
+    # would hand back a short episode that plays cleanly and reports success —
+    # a silently missing paragraph is worse than a failed job.
+    if not all(results):
+        logger.error(
+            "Synthesis produced %d usable chunk(s) of %d",
+            sum(1 for blob in results if blob),
+            len(chunks),
+        )
+        raise errors.PipelineError(errors.SYNTHESIS_FAILED)
+    return results

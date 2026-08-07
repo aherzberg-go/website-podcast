@@ -275,6 +275,65 @@ def test_a_resumed_job_does_not_pay_for_cached_chunks():
     assert calls == ["Zweiter."]  # the cached chunk was never re-synthesized
 
 
+def test_an_empty_cached_chunk_is_re_synthesized_not_served():
+    # A 0-byte cache entry is what an interrupted write can leave behind.
+    # Treating it as a finished chunk drops a paragraph from the episode and
+    # still reports success — the "no partial audio" rule, broken silently.
+    calls = []
+
+    def counting(text, voice, token, language=None):
+        calls.append(text)
+        return b"frisch"
+
+    cache.write_chunk(cache.chunk_key("Erster.", "Iapetus", "de"), b"")
+    result = tts_agent.synthesize_all(["Erster.", "Zweiter."], "Iapetus", synth=counting)
+
+    assert result == [b"frisch", b"frisch"]
+    # sorted: chunks are synthesized concurrently, so arrival order is not fixed.
+    assert sorted(calls) == ["Erster.", "Zweiter."]  # the empty entry was not reused
+
+
+def test_an_empty_chunk_aborts_rather_than_shortening_the_episode():
+    # Filtering empties out would hand back a short episode that plays cleanly
+    # and reports success. A failed job is the better outcome.
+    def silent(text, voice, token, language=None):
+        return b"" if text == "Zweiter." else b"audio"
+
+    with pytest.raises(errors.PipelineError) as caught:
+        tts_agent.synthesize_all(
+            ["Erster.", "Zweiter."], "Iapetus", synth=silent, sleep=lambda s: None
+        )
+    assert str(caught.value) == errors.SYNTHESIS_FAILED
+
+
+def test_a_200_carrying_no_audio_is_transient_not_stored_as_silence(monkeypatch):
+    class Empty:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"audioContent": ""}
+
+    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Empty())
+    with pytest.raises(errors.TransientError):
+        tts_agent.synthesize_chunk("Guten Tag.", "Iapetus", "token")
+
+
+def test_chunks_are_filed_under_the_episode_they_belong_to():
+    def echo(text, voice, token, language=None):
+        return b"audio"
+
+    scope = "a" * 16
+    tts_agent.synthesize_all(["Ein Satz."], "Iapetus", synth=echo, scope=scope)
+    key = cache.chunk_key("Ein Satz.", "Iapetus", "de")
+    assert cache.read_chunk(key, scope) == b"audio"
+    # Clearing a different episode's scratch must not reach this one.
+    cache.clear_chunks("b" * 16)
+    assert cache.read_chunk(key, scope) == b"audio"
+
+
 def test_the_cache_is_keyed_per_voice():
     cache.write_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de"), b"iapetus")
 

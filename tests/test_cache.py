@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from backend import cache, config
@@ -64,6 +66,60 @@ def test_chunk_round_trips():
     assert cache.read_chunk(key) is None
     cache.write_chunk(key, b"\x01\x02\x03")
     assert cache.read_chunk(key) == b"\x01\x02\x03"
+
+
+def test_an_empty_chunk_file_is_a_miss_not_a_finished_chunk():
+    # A truncating write interrupted before any bytes land leaves a 0-byte
+    # file. Reading it back as b"" would splice silence into the episode where
+    # a paragraph belongs, and the job would still report success.
+    key = cache.chunk_key("Ein Satz.", "Iapetus", "de")
+    cache.chunk_path(key).write_bytes(b"")
+    assert cache.chunk_path(key).exists()
+    assert cache.read_chunk(key) is None
+
+
+def test_an_interrupted_chunk_write_leaves_no_half_chunk(monkeypatch):
+    # The designed-for scenario: the instance goes down mid-synthesis. What
+    # must never survive is a short file under the FINAL name, because nothing
+    # downstream can tell that apart from a complete chunk.
+    key = cache.chunk_key("Ein Satz.", "Iapetus", "de")
+    real_write_bytes = Path.write_bytes
+
+    def dying_write_bytes(self, data):
+        real_write_bytes(self, data[: len(data) // 3])  # a third of it lands
+        raise KeyboardInterrupt("instance shut down mid-write")
+
+    monkeypatch.setattr(Path, "write_bytes", dying_write_bytes)
+    with pytest.raises(KeyboardInterrupt):
+        cache.write_chunk(key, b"\x01\x02" * 4096)
+
+    # No monkeypatch.undo() here: it would also revert the CACHE_DIR fixture and
+    # the assertions below would look in the real cache directory and pass for
+    # the wrong reason. read_chunk only reads, and reading is not patched.
+    assert cache.read_chunk(key) is None
+    assert not cache.chunk_path(key).exists()
+    assert list(cache.chunk_path(key).parent.glob("*.tmp")) == []
+
+
+def test_one_episodes_scratch_is_cleared_without_touching_anothers():
+    # Two jobs can run at once — two browser tabs is enough. One finishing must
+    # not delete chunks the other has already paid for.
+    mine, theirs = "a" * 16, "b" * 16
+    key = cache.chunk_key("Ein Satz.", "Iapetus", "de")
+    cache.write_chunk(key, b"meine", mine)
+    cache.write_chunk(key, b"ihre", theirs)
+
+    cache.clear_chunks(mine)
+
+    assert cache.read_chunk(key, mine) is None
+    assert cache.read_chunk(key, theirs) == b"ihre"
+
+
+def test_clearing_the_last_scratch_leaves_no_empty_chunks_directory():
+    scope = "a" * 16
+    cache.write_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de"), b"x", scope)
+    cache.clear_chunks(scope)
+    assert not config.CHUNK_DIR.exists()
 
 
 def test_clear_chunks_removes_scratch_but_not_text():

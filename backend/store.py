@@ -73,7 +73,14 @@ def has_audio(key: str) -> bool:
 
 
 def save_audio(key: str, data: bytes) -> None:
-    audio_path(key).write_bytes(data)
+    """Store the episode MP3 atomically.
+
+    has_audio() can only ask whether the file is there, and every later run
+    short-circuits on that answer — so a write interrupted halfway would leave
+    a truncated episode that is served forever and never repaired. Renaming a
+    complete temporary file into place makes that state unreachable.
+    """
+    cache.write_bytes_atomic(audio_path(key), data)
 
 
 def save_meta(episode: Episode) -> None:
@@ -92,8 +99,20 @@ def load_meta(key: str) -> Episode | None:
     if not path.exists():
         return None
     try:
-        return _from_dict(json.loads(path.read_text(encoding="utf-8")))
-    except (json.JSONDecodeError, TypeError, ValueError):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        logger.warning("Skipping unreadable metadata: %s", path.name)
+        return None
+    # Valid JSON is not necessarily a record. An array, a string or a bare null
+    # would reach _from_dict and raise AttributeError on .items(), which is not
+    # a "skip" — it would propagate out of list_meta and break the whole
+    # library listing.
+    if not isinstance(raw, dict):
+        logger.warning("Skipping metadata that is not an object: %s", path.name)
+        return None
+    try:
+        return _from_dict(raw)
+    except (AttributeError, TypeError, ValueError):
         logger.warning("Skipping unreadable metadata: %s", path.name)
         return None
 
@@ -106,7 +125,11 @@ def list_meta() -> list[Episode]:
         episode = load_meta(path.stem)
         if episode is not None:
             episodes.append(episode)
-    return sorted(episodes, key=lambda e: e.created, reverse=True)
+    # str() because `created` is only a date by convention: an externally
+    # corrupted record can carry a number or a null, and comparing those
+    # against a string raises TypeError — outside load_meta's guard, so one bad
+    # record would take the listing down with it.
+    return sorted(episodes, key=lambda e: str(e.created), reverse=True)
 
 
 def delete(key: str) -> None:

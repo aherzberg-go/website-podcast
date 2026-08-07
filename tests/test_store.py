@@ -113,6 +113,55 @@ def test_corrupt_metadata_is_skipped_not_fatal():
     assert [e.key for e in store.list_meta()] == ["a" * 16]
 
 
+@pytest.mark.parametrize(
+    "payload", ["[]", '"hello"', "42", "null"], ids=["array", "string", "number", "null"]
+)
+def test_metadata_that_is_valid_json_but_not_a_record_is_skipped(payload):
+    # Valid JSON is not necessarily a record. Anything but an object would
+    # reach _from_dict and raise on .items() — which is not a "skip": it would
+    # propagate out and take the whole library listing down with it.
+    good = an_episode(key="a" * 16)
+    store.save_meta(good)
+    store.meta_path("b" * 16).write_text(payload, encoding="utf-8")
+
+    assert store.load_meta("b" * 16) is None
+    assert [e.key for e in store.list_meta()] == ["a" * 16]
+
+
+@pytest.mark.parametrize("created", [20260801, None], ids=["number", "null"])
+def test_a_record_with_a_wrong_typed_date_does_not_break_the_listing(created):
+    # `created` is a date only by convention. Sorting a number or a null
+    # against a string raises TypeError in sorted(), outside load_meta's guard.
+    store.save_meta(an_episode(key="a" * 16, created="2026-08-01"))
+    store.meta_path("b" * 16).write_text(
+        json.dumps({"key": "b" * 16, "created": created}), encoding="utf-8"
+    )
+    assert len(store.list_meta()) == 2
+
+
+def test_an_interrupted_audio_write_leaves_no_truncated_episode(monkeypatch):
+    # has_audio() can only ask whether the file is there, and every later run
+    # short-circuits on that answer — so a truncated MP3 under the final name
+    # would be served forever, with no self-repair.
+    from pathlib import Path
+
+    real_write_bytes = Path.write_bytes
+
+    def dying_write_bytes(self, data):
+        real_write_bytes(self, data[: len(data) // 3])
+        raise KeyboardInterrupt("instance shut down mid-write")
+
+    monkeypatch.setattr(Path, "write_bytes", dying_write_bytes)
+    with pytest.raises(KeyboardInterrupt):
+        store.save_audio("0123456789abcdef", b"ID3" + b"\x00" * 4096)
+
+    # No monkeypatch.undo() here: it would also revert the CACHE_DIR fixture and
+    # the assertions below would look in the real cache directory and pass for
+    # the wrong reason. Neither exists() nor glob() is patched.
+    assert not store.has_audio("0123456789abcdef")
+    assert list(store.audio_path("0123456789abcdef").parent.glob("*.tmp")) == []
+
+
 def test_delete_removes_both_audio_and_metadata():
     store.save_audio("0123456789abcdef", b"bytes")
     store.save_meta(an_episode())

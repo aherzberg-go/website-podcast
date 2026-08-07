@@ -62,6 +62,31 @@ def test_peaks_stretch_a_quiet_passage_to_the_bottom_of_the_range():
     assert values[0] > values[-1]
 
 
+def test_peaks_of_a_realistic_narration_envelope_are_not_a_flat_block():
+    # The degenerate-range epsilon has to be pinned from BOTH sides. The flat
+    # and 10x-step tests only stop it being too narrow; nothing stops it being
+    # too wide, and a too-wide epsilon collapses real narration — whose
+    # loudest-to-quietest spread is a few tens of percent, not 10x — into
+    # exactly the solid block the stretch exists to prevent.
+    rate = config.SAMPLE_RATE
+    total = rate * 8
+    samples = bytearray()
+    for i in range(total):
+        envelope = 10_500 + 1_500 * math.sin(2 * math.pi * 3 * i / total)
+        value = int(envelope * math.sin(2 * math.pi * 190 * i / rate))
+        samples += value.to_bytes(2, "little", signed=True)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(rate)
+        writer.writeframes(bytes(samples))
+
+    values = encode.peaks(buffer.getvalue())
+    assert len(set(values)) > 1, "real narration must not render as one flat bar"
+    assert max(values) - min(values) > 50  # and the contrast must be legible
+
+
 def test_peaks_of_empty_audio_is_empty():
     assert encode.peaks(make_wav(0.0), buckets=8) == []
 

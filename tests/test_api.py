@@ -83,6 +83,28 @@ def test_audio_endpoint_still_rejects_path_traversal(client):
     assert response.status_code in (400, 404)
 
 
+@pytest.mark.parametrize("bad_id", ["XYZ", "0" * 17, "0" * 15, "not-a-hex-key", "%2e%2e"])
+def test_an_invalid_audio_id_is_refused_by_the_guard_itself(client, bad_id):
+    # 400 exactly, not "400 or 404". A traversal-shaped path never reaches the
+    # handler at all — the router answers 404 first — so asserting `in (400,
+    # 404)` passes even with the guard deleted. Only a routable-but-invalid key
+    # exercises is_valid_key, and only 400 proves it ran.
+    assert client.get(f"/audio/{bad_id}").status_code == 400
+
+
+def test_a_file_outside_the_cache_directory_is_never_served(client, tmp_path, monkeypatch):
+    from backend import config
+
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    secret = tmp_path / "secret.mp3"
+    secret.write_bytes(b"not yours")
+
+    for attempt in ("../secret", "..%2Fsecret", "%2e%2e%2fsecret.mp3"):
+        response = client.get(f"/audio/{attempt}")
+        assert response.status_code in (400, 404)
+        assert b"not yours" not in response.content
+
+
 def test_audio_endpoint_404s_on_an_unknown_key(client, tmp_path, monkeypatch):
     from backend import config
 
