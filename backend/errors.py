@@ -26,6 +26,14 @@ class PipelineError(Exception):
     """A failure whose message is meant for the end user, not a stack trace."""
 
 
+class TransientError(Exception):
+    """A failure worth waiting out: a rate limit or a server-side blip.
+
+    Distinct from PipelineError because the response is different — back off
+    and try again, rather than tell the user and stop.
+    """
+
+
 def wrap_google_error(exc: Exception, fallback: str) -> PipelineError:
     """Translate an exception from a Google API into a user-facing error.
 

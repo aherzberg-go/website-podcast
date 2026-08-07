@@ -4,7 +4,13 @@ import time
 
 import pytest
 
-from backend import errors, tts_agent
+from backend import cache, config, errors, tts_agent
+
+
+@pytest.fixture(autouse=True)
+def temporary_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(config, "CHUNK_DIR", tmp_path / "chunks")
 
 
 def test_request_body_matches_the_verified_api_shape():
@@ -28,12 +34,49 @@ def test_style_prompt_is_identical_for_every_chunk():
     assert first == second
 
 
+def test_rate_limit_becomes_a_transient_error(monkeypatch):
+    class Busy:
+        status_code = 429
+
+        def raise_for_status(self):
+            raise AssertionError("should not be reached")
+
+    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Busy())
+    with pytest.raises(errors.TransientError):
+        tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
+
+
+def test_server_error_becomes_a_transient_error(monkeypatch):
+    class Broken:
+        status_code = 503
+
+        def raise_for_status(self):
+            raise AssertionError("should not be reached")
+
+    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Broken())
+    with pytest.raises(errors.TransientError):
+        tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
+
+
+def test_unauthorized_is_permanent_not_transient(monkeypatch):
+    class Denied:
+        status_code = 401
+
+        def raise_for_status(self):
+            raise AssertionError("should not be reached")
+
+    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Denied())
+    with pytest.raises(errors.PipelineError) as caught:
+        tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
+    assert str(caught.value) == errors.AUTH_EXPIRED
+
+
 def test_results_keep_their_original_order_despite_arrival_order():
     # Earlier chunks are made deliberately slower, so completion order is the
     # reverse of input order. Appending on completion would fail this test.
     total = 6
 
-    def slow_synth(text, voice, token):
+    def slow_synth(text, voice, token, language=None):
         index = int(text.split()[-1])
         time.sleep(0.05 * (total - index))
         return f"audio-{index}".encode()
@@ -48,7 +91,7 @@ def test_concurrency_is_capped_at_four():
     peak = 0
     lock = threading.Lock()
 
-    def counting_synth(text, voice, token):
+    def counting_synth(text, voice, token, language=None):
         nonlocal active, peak
         with lock:
             active += 1
@@ -70,37 +113,41 @@ def test_progress_is_reported_for_every_chunk():
         ["a", "b", "c"],
         "Iapetus",
         on_progress=lambda done, total: seen.append((done, total)),
-        synth=lambda text, voice, token: b"audio",
+        synth=lambda text, voice, token, language=None: b"audio",
     )
     assert sorted(seen) == [(1, 3), (2, 3), (3, 3)]
 
 
-def test_a_failing_chunk_is_retried_once():
+def test_a_failing_chunk_is_retried():
     attempts = {"count": 0}
 
-    def flaky_synth(text, voice, token):
+    def flaky_synth(text, voice, token, language=None):
         attempts["count"] += 1
         if attempts["count"] == 1:
             raise RuntimeError("connection reset")
         return b"audio"
 
-    assert tts_agent.synthesize_all(["a"], "Iapetus", synth=flaky_synth) == [b"audio"]
+    assert tts_agent.synthesize_all(
+        ["a"], "Iapetus", synth=flaky_synth, sleep=lambda seconds: None
+    ) == [b"audio"]
     assert attempts["count"] == 2
 
 
 def test_failing_twice_aborts_the_whole_job_with_no_partial_audio():
-    def always_failing(text, voice, token):
+    def always_failing(text, voice, token, language=None):
         raise RuntimeError("connection reset")
 
     with pytest.raises(errors.PipelineError) as excinfo:
-        tts_agent.synthesize_all(["a", "b"], "Iapetus", synth=always_failing)
+        tts_agent.synthesize_all(
+            ["a", "b"], "Iapetus", synth=always_failing, sleep=lambda seconds: None
+        )
     assert str(excinfo.value) == errors.SYNTHESIS_FAILED
 
 
 def test_expired_credentials_are_not_retried_and_say_what_to_run():
     attempts = {"count": 0}
 
-    def unauthorised(text, voice, token):
+    def unauthorised(text, voice, token, language=None):
         attempts["count"] += 1
         raise errors.PipelineError(errors.AUTH_EXPIRED)
 
@@ -139,3 +186,127 @@ def test_synthesize_chunk_turns_401_into_the_auth_message(monkeypatch):
     with pytest.raises(errors.PipelineError) as excinfo:
         tts_agent.synthesize_chunk("Guten Tag.", "Iapetus", "token")
     assert str(excinfo.value) == errors.AUTH_EXPIRED
+
+
+def test_a_transient_failure_is_retried_after_a_wait():
+    attempts = []
+    waits = []
+
+    def flaky(text, voice, token, language=None):
+        attempts.append(text)
+        if len(attempts) < 3:
+            raise errors.TransientError("HTTP 429")
+        return b"audio"
+
+    result = tts_agent.synthesize_all(
+        ["Ein Satz."], "Iapetus", synth=flaky, sleep=waits.append
+    )
+    assert result == [b"audio"]
+    assert len(attempts) == 3
+
+
+def test_backoff_grows_rather_than_hammering():
+    waits = []
+
+    def always_busy(text, voice, token, language=None):
+        raise errors.TransientError("HTTP 429")
+
+    with pytest.raises(errors.PipelineError):
+        tts_agent.synthesize_all(
+            ["Ein Satz."], "Iapetus", synth=always_busy, sleep=waits.append
+        )
+    # A flat 2-second retry is useless against a rate limit; each wait must be
+    # longer than the last.
+    assert waits == sorted(waits)
+    assert waits[-1] > waits[0]
+    assert len(waits) == tts_agent._MAX_ATTEMPTS - 1
+
+
+def test_giving_up_reports_a_user_facing_error():
+    def always_busy(text, voice, token, language=None):
+        raise errors.TransientError("HTTP 503")
+
+    with pytest.raises(errors.PipelineError) as caught:
+        tts_agent.synthesize_all(
+            ["Ein Satz."], "Iapetus", synth=always_busy, sleep=lambda s: None
+        )
+    assert str(caught.value) == errors.SYNTHESIS_FAILED
+
+
+def test_auth_failure_is_not_retried():
+    attempts = []
+
+    def expired(text, voice, token, language=None):
+        attempts.append(text)
+        raise errors.PipelineError(errors.AUTH_EXPIRED)
+
+    with pytest.raises(errors.PipelineError) as caught:
+        tts_agent.synthesize_all(
+            ["Ein Satz."], "Iapetus", synth=expired, sleep=lambda s: None
+        )
+    assert str(caught.value) == errors.AUTH_EXPIRED
+    assert len(attempts) == 1  # retrying expired credentials is pointless
+
+
+def test_a_synthesized_chunk_is_cached():
+    calls = []
+
+    def counting(text, voice, token, language=None):
+        calls.append(text)
+        return b"audio"
+
+    tts_agent.synthesize_all(["Ein Satz."], "Iapetus", synth=counting)
+    assert cache.read_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de")) == b"audio"
+    assert len(calls) == 1
+
+
+def test_a_resumed_job_does_not_pay_for_cached_chunks():
+    calls = []
+
+    def counting(text, voice, token, language=None):
+        calls.append(text)
+        return b"fresh"
+
+    cache.write_chunk(cache.chunk_key("Erster.", "Iapetus", "de"), b"already paid")
+    result = tts_agent.synthesize_all(
+        ["Erster.", "Zweiter."], "Iapetus", synth=counting
+    )
+    assert result == [b"already paid", b"fresh"]
+    assert calls == ["Zweiter."]  # the cached chunk was never re-synthesized
+
+
+def test_the_cache_is_keyed_per_voice():
+    cache.write_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de"), b"iapetus")
+
+    def counting(text, voice, token, language=None):
+        return b"umbriel"
+
+    assert tts_agent.synthesize_all(["Ein Satz."], "Umbriel", synth=counting) == [
+        b"umbriel"
+    ]
+
+
+def test_chunks_are_still_returned_in_original_order():
+    order = ["Eins.", "Zwei.", "Drei.", "Vier.", "Fünf."]
+
+    def echo(text, voice, token, language=None):
+        return text.encode("utf-8")
+
+    result = tts_agent.synthesize_all(order, "Iapetus", synth=echo)
+    assert result == [t.encode("utf-8") for t in order]
+
+
+def test_progress_is_reported_once_per_chunk():
+    seen = []
+
+    def echo(text, voice, token, language=None):
+        return b"audio"
+
+    tts_agent.synthesize_all(
+        ["A.", "B.", "C."], "Iapetus", synth=echo, on_progress=lambda d, t: seen.append((d, t))
+    )
+    assert sorted(seen) == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_no_chunks_means_no_work():
+    assert tts_agent.synthesize_all([], "Iapetus", synth=None) == []
