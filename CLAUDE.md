@@ -1,0 +1,107 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# Communication Style
+
+I'm a mathematician, no formal CS background, but some programming
+experience (~200 hrs, small personal projects). I implement a lot through
+you without knowing the codebase itself in detail.
+
+After completing a task, explain the result the way you would to an
+interested layperson with some coding experience: clearly, without
+unnecessary jargon, giving brief context for terms that aren't obvious.
+Focus on the outcome and how you got there, not on technical internals —
+use your judgment about what's relevant to me and what isn't.
+
+In particular, highlight:
+- Decisions you made when facing ambiguity, and why
+- Deviations from common practices
+
+## Project status
+
+No code exists yet. The repository is empty; the design below was agreed in a
+brainstorming session and has not been implemented. There are no build, lint,
+or test commands to document yet — add them here once they exist.
+
+## What this project is
+
+A local-only prototype: paste a URL into a web page, get back a German,
+podcast-style spoken version of that article. Two Gemini calls in sequence —
+one rewrites the article into German narration, one turns that text into
+speech. Personal tool, single user, no deployment.
+
+## Planned architecture
+
+FastAPI on `localhost:8000` serves both the JSON API and the frontend
+(`GET /` returns `index.html`). Serving both from one origin is deliberate:
+opening the HTML as a `file://` URL would trigger CORS errors against the API.
+
+```
+POST /process   {url}   → {job_id}     returns immediately
+GET  /status/{job_id}   → {state, stage, progress, text?, audio_id?, error?}
+GET  /audio/{audio_id}  → audio/wav
+```
+
+Work runs in a background thread; jobs live in an in-process dict. Polling
+rather than a blocking request, because a full article takes minutes to
+synthesize and a single long request risks a browser timeout after all the
+API cost has already been spent.
+
+Pipeline: `URL → content_agent (Gemini + url_context tool) → German text
+→ paragraph chunks → tts_agent (one Gemini TTS call per chunk) → WAV
+concatenation → cached .wav`.
+
+Results are cached under `cache/<sha256(url)[:16]>.{txt,wav}` and checked
+before any API call.
+
+## Decisions with non-obvious reasoning
+
+- **Do not use `pydub` for audio concatenation.** It depends on the stdlib
+  `audioop` module, which was removed in Python 3.13; this machine runs 3.14.
+  Use the stdlib `wave` module instead — all TTS chunks come back in an
+  identical PCM format, so concatenation is a few lines and `ffmpeg` is not
+  needed at all.
+- **Fidelity over brevity, but accept drift for v1.** The content agent is
+  instructed not to summarize. The model will still compress long articles.
+  Rather than a more expensive two-pass extract-then-rewrite, v1 makes a
+  single call and makes the drift *visible*: check `finish_reason` for
+  `MAX_TOKENS` and log the narration word count. Upgrade to two-pass only if
+  real articles come out visibly thin.
+- **No custom scraper.** Page fetching is delegated to Gemini's `url_context`
+  tool. Retrieval failure is detected via
+  `response.candidates[0].url_context_metadata.url_metadata[].url_retrieval_status`,
+  which reports paywalled and unsafe URLs explicitly — do not try to infer
+  failure from the text content.
+
+## Google Cloud / SDK notes
+
+Uses the `google-genai` Python SDK pointed at Vertex AI (not the public
+Gemini API), configured by environment variables:
+
+```
+GOOGLE_CLOUD_PROJECT=<project-id>
+GOOGLE_CLOUD_LOCATION=<region>
+GOOGLE_GENAI_USE_VERTEXAI=True
+```
+
+Auth is Application Default Credentials — already set up. Never build a
+login flow.
+
+- **ADC expires regularly.** This is a corporate GCP org with a reauth policy;
+  `gcloud` sessions time out and the resulting 401 is opaque. Surface auth
+  errors with the literal fix: `gcloud auth application-default login`.
+- SDK call shapes (verified against the current `google-genai` source):
+  - URL context: `config={"tools": [{"url_context": {}}]}`
+  - TTS: `response_modalities=["audio"]` plus
+    `SpeechConfig(voice_config=VoiceConfig(prebuilt_voice_config=PrebuiltVoiceConfig(voice_name=...)))`,
+    optional `language_code`.
+- Exact model strings, region availability, and the German voice list are
+  **unverified against this project** — model naming has shifted across
+  releases (`gemini-2.5-flash-preview-tts` vs `gemini-2.5-flash-tts`). Probe
+  the actual project before assuming.
+
+## Out of scope for v1
+
+Fallback scrapers, multi-URL queues or history, user accounts, hosting
+anywhere but this machine, selectable voices or speech rate.

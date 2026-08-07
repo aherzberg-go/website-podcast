@@ -1,0 +1,53 @@
+"""Central configuration.
+
+Every value was verified against the real project on 2026-08-07. The
+environment variables exist so the defaults can be overridden without a code
+change; with no environment set at all, the app still runs.
+"""
+
+import os
+from pathlib import Path
+
+PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "go-de-internal-aherzberg")
+LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
+
+TEXT_MODEL = "gemini-3.6-flash"
+MAX_OUTPUT_TOKENS = 30_000
+
+# Speech goes through the Cloud Text-to-Speech API, NOT Vertex AI.
+# Gemini TTS on Vertex returns 404 for every model/region combination.
+TTS_MODEL = "gemini-2.5-flash-tts"
+TTS_ENDPOINT = "https://texttospeech.googleapis.com/v1beta1/text:synthesize"
+
+VOICES = ("Iapetus", "Umbriel")
+DEFAULT_VOICE = "Iapetus"
+
+LANGUAGE_CODE = "de-DE"
+SAMPLE_RATE = 24_000
+
+# The API rejects input.text above 4,000 bytes with a hard error. 3,800 is the
+# safety margin. Bytes, not characters: umlauts are two bytes in UTF-8.
+MAX_CHUNK_BYTES = 3_800
+
+# Billing is by text volume, not by wall-clock time, so concurrency is free.
+TTS_CONCURRENCY = 4
+
+# Identical for every chunk, so the tone stays consistent across the whole piece.
+STYLE_PROMPT = (
+    "Sprich wie ein ruhiger, sympathischer Podcast-Moderator. "
+    "Natürliches Tempo, warm, nicht werblich."
+)
+
+CACHE_DIR = Path(__file__).parent / "cache"
+
+_client = None
+
+
+def genai_client():
+    """Lazily construct the Vertex AI client, so importing config needs no auth."""
+    global _client
+    if _client is None:
+        from google import genai
+
+        _client = genai.Client(vertexai=True, project=PROJECT, location=LOCATION)
+    return _client

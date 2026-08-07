@@ -1,0 +1,39 @@
+"""Error taxonomy. Every message here is shown to the user verbatim."""
+
+RETRIEVAL_FAILED = "Could not retrieve content from this URL."
+AUTH_EXPIRED = (
+    "Google credentials expired. "
+    "Please run: gcloud auth application-default login"
+)
+SYNTHESIS_FAILED = "Speech synthesis failed. Please try again."
+
+# Substrings that identify an expired Application Default Credentials session.
+# The raw failure is an opaque HTTP 401, so we match on what the SDKs actually
+# put in the message.
+_AUTH_MARKERS = (
+    "401",
+    "UNAUTHENTICATED",
+    "RefreshError",
+    "invalid_grant",
+    "Reauthentication",
+    "invalid_rapt",
+    "credentials",
+)
+
+
+class PipelineError(Exception):
+    """A failure whose message is meant for the end user, not a stack trace."""
+
+
+def wrap_google_error(exc: Exception, fallback: str) -> PipelineError:
+    """Translate an exception from a Google API into a user-facing error.
+
+    Expired credentials get their own message because the raw error is an
+    opaque 401 and the fix is a specific command.
+    """
+    if isinstance(exc, PipelineError):
+        return exc
+    text = f"{type(exc).__name__}: {exc}"
+    if any(marker in text for marker in _AUTH_MARKERS):
+        return PipelineError(AUTH_EXPIRED)
+    return PipelineError(fallback)
