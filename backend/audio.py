@@ -1,6 +1,8 @@
 """Text chunking and WAV concatenation. Pure functions, no I/O, no network."""
 
+import io
 import re
+import wave
 
 from backend import config
 
@@ -85,3 +87,37 @@ def chunk_text(text: str, max_bytes: int = config.MAX_CHUNK_BYTES) -> list[str]:
         chunks.extend(_pack(_split_sentences(paragraph, max_bytes), " ", max_bytes))
     chunks.extend(_pack(fitting, "\n\n", max_bytes))
     return [c for c in chunks if c.strip()]
+
+
+def concat_wav(blobs: list[bytes], sample_rate: int = config.SAMPLE_RATE) -> bytes:
+    """Join speech chunks into one WAV file.
+
+    All chunks come back in an identical format (24 kHz, mono, 16-bit), so
+    joining raw frames under a single header is enough — no pydub, no ffmpeg.
+    pydub is not an option anyway: it imports the stdlib audioop module, which
+    was removed in Python 3.13.
+    """
+    frames: list[bytes] = []
+    params = None
+    for blob in blobs:
+        try:
+            with wave.open(io.BytesIO(blob), "rb") as reader:
+                if params is None:
+                    params = reader.getparams()
+                frames.append(reader.readframes(reader.getnframes()))
+        except (wave.Error, EOFError):
+            # No RIFF header — treat the payload as raw PCM.
+            frames.append(blob)
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        if params is not None:
+            writer.setnchannels(params.nchannels)
+            writer.setsampwidth(params.sampwidth)
+            writer.setframerate(params.framerate)
+        else:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(sample_rate)
+        writer.writeframes(b"".join(frames))
+    return buffer.getvalue()

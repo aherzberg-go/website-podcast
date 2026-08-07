@@ -1,3 +1,6 @@
+import io
+import wave
+
 import pytest
 
 from backend import audio
@@ -63,3 +66,55 @@ def test_realistic_german_article_never_exceeds_the_api_limit():
     chunks = audio.chunk_text(text)
     assert all(encoded_size(c) <= 3800 for c in chunks)
     assert len(chunks) >= 2
+
+
+def make_wav(seconds: float, sample_rate: int = 24000, value: int = 0) -> bytes:
+    frames = int(seconds * sample_rate)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(sample_rate)
+        writer.writeframes(value.to_bytes(2, "little", signed=True) * frames)
+    return buffer.getvalue()
+
+
+def read_wav(blob: bytes):
+    with wave.open(io.BytesIO(blob), "rb") as reader:
+        return reader.getparams(), reader.readframes(reader.getnframes())
+
+
+def test_concatenated_duration_is_the_sum_of_the_parts():
+    combined = audio.concat_wav([make_wav(1.0), make_wav(0.5), make_wav(0.25)])
+    params, _ = read_wav(combined)
+    assert params.nframes == 24000 + 12000 + 6000
+
+
+def test_format_is_preserved():
+    combined = audio.concat_wav([make_wav(0.1), make_wav(0.1)])
+    params, _ = read_wav(combined)
+    assert params.nchannels == 1
+    assert params.sampwidth == 2
+    assert params.framerate == 24000
+
+
+def test_audio_content_is_kept_in_the_order_given():
+    combined = audio.concat_wav([make_wav(0.01, value=1), make_wav(0.01, value=2)])
+    _, frames = read_wav(combined)
+    half = len(frames) // 2
+    assert set(frames[:half]) == {1, 0}
+    assert set(frames[half:]) == {2, 0}
+
+
+def test_headerless_raw_pcm_is_accepted():
+    raw = (7).to_bytes(2, "little", signed=True) * 100
+    combined = audio.concat_wav([make_wav(0.01), raw])
+    params, _ = read_wav(combined)
+    assert params.nframes == 240 + 100
+
+
+def test_single_blob_round_trips():
+    original = make_wav(0.3)
+    params, frames = read_wav(audio.concat_wav([original]))
+    assert params.nframes == 7200
+    assert len(frames) == 14400
