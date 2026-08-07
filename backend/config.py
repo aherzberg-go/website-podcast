@@ -53,6 +53,10 @@ STYLE_PROMPT = (
 
 CACHE_DIR = Path(__file__).parent / "cache"
 
+# Per-chunk audio, kept only so that an interrupted job resumes instead of
+# paying twice. Regenerable and disposable, unlike anything in store.py.
+CHUNK_DIR = CACHE_DIR / "chunks"
+
 _client = None
 
 
