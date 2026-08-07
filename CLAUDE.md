@@ -71,11 +71,22 @@ before any API call.
 
 ## Decisions with non-obvious reasoning
 
-- **Do not use `pydub` for audio concatenation.** It depends on the stdlib
-  `audioop` module, which was removed in Python 3.13; this machine runs 3.14.
-  Use the stdlib `wave` module instead — all TTS chunks come back in an
-  identical PCM format, so concatenation is a few lines and `ffmpeg` is not
-  needed at all.
+- **Do not use `pydub`.** It depends on the stdlib `audioop` module, which was
+  removed in Python 3.13; this machine runs 3.14. Chunk concatenation uses the
+  stdlib `wave` module — all TTS chunks come back in an identical PCM format,
+  so joining them is a few lines.
+- **`ffmpeg` is required** (reversing an earlier note that said it was not).
+  It is called as a subprocess over pipes in `backend/encode.py` to encode the
+  assembled episode to MP3: a 16-minute episode is 45 MB as WAV and 8.0 MB as
+  64 kbps mono MP3, which is the difference between a pleasant and a painful
+  download on a phone. It is not a Python dependency, and `pydub` stays
+  forbidden regardless. Install with `brew install ffmpeg` locally, or one
+  `apt-get install ffmpeg` line in a container.
+- **`backend/cache/` and the episode store are different things.** `cache.py`
+  holds regenerable scratch — narration text and per-chunk audio — that need
+  not outlive a job. `store.py` holds finished episodes and their metadata, and
+  is the only module that changes when audio moves to Cloud Storage and
+  metadata to Firestore.
 - **Fidelity over brevity, but accept drift for v1.** The content agent is
   instructed not to summarize. The model will still compress long articles.
   Rather than a more expensive two-pass extract-then-rewrite, v1 makes a

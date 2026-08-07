@@ -3,12 +3,14 @@
 Paste a URL, get the article as German, podcast-style narration. Local
 prototype, one user, no deployment.
 
-## Requirements
+## Prerequisites
 
-- Python ≥ 3.13 (built and tested on 3.14.6)
+- Python 3.13 or newer (developed on 3.14.6)
 - `uv`
+- `ffmpeg` — `brew install ffmpeg`. Used to encode finished episodes to MP3.
 - Google Cloud Application Default Credentials for project
-  `go-de-internal-aherzberg`
+  `go-de-internal-aherzberg`:
+  `gcloud auth application-default login`
 
 ## Run
 

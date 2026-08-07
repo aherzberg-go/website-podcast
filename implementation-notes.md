@@ -102,3 +102,33 @@ and play, but judging Iapetus against Umbriel is your ear, not mine.
 
 - Tasks 1–10 complete, each committed separately. Full suite: 68 tests, all
   passing, none of them touching the network.
+
+## Phase 1: audio pipeline and storage foundation (2026-08-07)
+
+- **MP3, measured not guessed.** A 45 MB / 16-minute WAV encodes to 8.0 MB at
+  64 kbps mono in 2.5 seconds, and the duration is preserved exactly
+  (988.054792 s on both sides). That last point matters more than the size: it
+  means chapter timestamps computed from PCM stay valid after encoding.
+- **ffmpeg over pipes, not temp files.** `-f wav -i pipe:0 … -f mp3 pipe:1`
+  works on non-seekable input, so no temporary file is needed.
+- **Chunks stay LINEAR16.** PCM is the only form whose exact duration is
+  readable without decoding, and per-chunk durations become chapter timestamps
+  in Phase 3.
+- **The chunk cache is content-addressed**, keyed by the chunk's own text plus
+  voice and language rather than by its index. A resumed job that chunks the
+  text slightly differently still hits everything already paid for.
+- **Backoff is exponential and distinguishes 429.** The previous single retry
+  after a flat 2 seconds was useless against a rate limit: waiting the same two
+  seconds returns the same answer.
+- **Waveform peaks need contrast stretching.** RMS over 64 buckets of real
+  narration lands almost everything between 65 and 100 — a solid block. Peaks
+  are stretched from each episode's own min-to-max range onto 0–100. The data
+  is real; the contrast is exaggerated, which is what makes it legible.
+- **`cache.py` versus `store.py`** is the seam for Cloud Run: scratch is
+  ephemeral by nature, deliverables are durable. Firestore caps documents at
+  1 MiB, so it was never a candidate for the audio — metadata only.
+- **Every cost rate is unverified.** They are collected in `pricing.py` so one
+  correction fixes every figure. Two known problems: the quoted content-model
+  rate is documented for regional endpoints while `config.LOCATION` is
+  `"global"`, and it is the 3.5 Flash rate while `TEXT_MODEL` is
+  `gemini-3.6-flash`.
