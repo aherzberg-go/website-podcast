@@ -20,9 +20,23 @@ In particular, highlight:
 
 ## Project status
 
-No code exists yet. The repository is empty; the design below was agreed in a
-brainstorming session and has not been implemented. There are no build, lint,
-or test commands to document yet — add them here once they exist.
+Implemented and verified end to end on 2026-08-07. See
+`docs/superpowers/specs/2026-08-07-url-to-podcast-design.md` for the design,
+`docs/superpowers/plans/2026-08-07-url-to-podcast.md` for the build plan, and
+`implementation-notes.md` for what was learned while building it.
+
+```bash
+uv sync                                        # install
+uv run pytest                                  # 68 tests, no network access
+uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
+```
+
+No linter or formatter is configured.
+
+Note: the sections below were written before implementation. Where they
+disagree with the code, the code and `implementation-notes.md` are current —
+in particular, speech goes through the Cloud Text-to-Speech API rather than
+Vertex AI, and the model names are now verified rather than provisional.
 
 ## What this project is
 
