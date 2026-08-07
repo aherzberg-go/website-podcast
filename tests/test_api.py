@@ -66,13 +66,29 @@ def test_status_of_an_unknown_job_is_404(client):
     assert client.get("/status/nope").status_code == 404
 
 
-def test_audio_is_served_as_wav(client, tmp_path):
-    key = cache.audio_key("https://example.com/a", "Iapetus")
-    cache.write_audio(key, b"RIFF0000WAVEfake")
-    response = client.get(f"/audio/{key}")
+def test_audio_endpoint_serves_mp3(client, tmp_path, monkeypatch):
+    from backend import config, store
+
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
+    store.save_audio("0123456789abcdef", b"fake mp3 bytes")
+
+    response = client.get("/audio/0123456789abcdef")
     assert response.status_code == 200
-    assert response.headers["content-type"] == "audio/wav"
-    assert response.content == b"RIFF0000WAVEfake"
+    assert response.headers["content-type"] == "audio/mpeg"
+    assert response.content == b"fake mp3 bytes"
+
+
+def test_audio_endpoint_still_rejects_path_traversal(client):
+    response = client.get("/audio/..%2F..%2Fetc%2Fpasswd")
+    assert response.status_code in (400, 404)
+
+
+def test_audio_endpoint_404s_on_an_unknown_key(client, tmp_path, monkeypatch):
+    from backend import config
+
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
+    response = client.get("/audio/0123456789abcdef")
+    assert response.status_code == 404
 
 
 def test_missing_audio_is_404(client):

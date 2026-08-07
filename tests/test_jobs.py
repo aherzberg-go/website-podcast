@@ -2,35 +2,62 @@ import time
 
 import pytest
 
-from backend import cache, errors, jobs
+from backend import cache, config, errors, jobs, store
 
 
 @pytest.fixture(autouse=True)
 def temporary_cache_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(cache.config, "CACHE_DIR", tmp_path)
+    # Without this the chunk cache writes into the real backend/cache/chunks
+    # and tests start seeing each other's audio.
+    monkeypatch.setattr(cache.config, "CHUNK_DIR", tmp_path / "chunks")
     return tmp_path
 
 
 @pytest.fixture
 def stub_pipeline(monkeypatch):
-    """Replace both Google calls with deterministic local stand-ins."""
+    """Replace both Google calls and the encoder with local stand-ins."""
     calls = {"fetch": 0, "synth": 0}
 
     def fake_fetch(url):
         calls["fetch"] += 1
         return "Erster Absatz.\n\nZweiter Absatz."
 
-    def fake_synth(chunks, voice, on_progress=None):
+    # Note the `language` parameter: jobs.run now passes it positionally.
+    def fake_synth(chunks, voice, language="de", on_progress=None):
         calls["synth"] += 1
         for index in range(len(chunks)):
             if on_progress:
                 on_progress(index + 1, len(chunks))
-        return [f"{voice}-{i}".encode() for i in range(len(chunks))]
+        return [_wav_saying(f"{voice}-{i}") for i in range(len(chunks))]
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", fake_fetch)
     monkeypatch.setattr(jobs.tts_agent, "synthesize_all", fake_synth)
-    monkeypatch.setattr(jobs.audio, "concat_wav", lambda blobs: b"".join(blobs))
+    # to_mp3 is stubbed rather than stubbing concat_wav: the pipeline now
+    # measures the assembled WAV for duration and peaks, so it must be a real
+    # WAV. Only the encoder is faked, and it echoes the voice so that
+    # switching voices still produces different bytes.
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda wav: b"mp3:" + wav[:64])
     return calls
+
+
+def _wav_saying(marker: str) -> bytes:
+    """A tenth of a second of quiet noise, distinct per marker."""
+    import io
+    import wave
+
+    seed = sum(marker.encode()) % 90 + 10
+    frames = config.SAMPLE_RATE // 10
+    samples = b"".join(
+        ((i * seed) % 3000).to_bytes(2, "little", signed=True) for i in range(frames)
+    )
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(config.SAMPLE_RATE)
+        writer.writeframes(samples)
+    return buffer.getvalue()
 
 
 def test_a_new_job_starts_pending():
@@ -48,9 +75,9 @@ def test_successful_run_ends_done_with_text_and_audio(stub_pipeline):
     jobs.run(job, "https://example.com/a", "Iapetus")
     assert job.state == "done"
     assert job.text == "Erster Absatz.\n\nZweiter Absatz."
-    assert job.audio_id == cache.audio_key("https://example.com/a", "Iapetus")
+    assert job.audio_id == store.audio_key("https://example.com/a", "Iapetus", "de")
     assert job.error is None
-    assert cache.has_audio(job.audio_id)
+    assert store.has_audio(job.audio_id)
 
 
 def test_text_is_cached_and_reused_on_a_second_run(stub_pipeline):
@@ -69,8 +96,8 @@ def test_switching_voices_produces_different_audio(stub_pipeline):
     jobs.run(second, "https://example.com/a", "Umbriel")
     assert first.audio_id != second.audio_id
     assert (
-        cache.audio_path(first.audio_id).read_bytes()
-        != cache.audio_path(second.audio_id).read_bytes()
+        store.audio_path(first.audio_id).read_bytes()
+        != store.audio_path(second.audio_id).read_bytes()
     )
 
 
@@ -128,3 +155,130 @@ def test_start_runs_the_job_in_the_background(stub_pipeline):
             break
         time.sleep(0.02)
     assert job.state == "done"
+
+
+def test_title_comes_from_the_url_slug():
+    assert (
+        jobs._title_from_url("https://martinfowler.com/articles/exploring-gen-ai.html")
+        == "Exploring Gen Ai"
+    )
+
+
+def test_title_falls_back_to_the_hostname_for_a_bare_url():
+    assert jobs._title_from_url("https://example.com/") == "example.com"
+
+
+def test_host_is_extracted_from_the_url():
+    assert jobs._host("https://martinfowler.com/articles/x.html") == "martinfowler.com"
+
+
+def test_a_finished_job_writes_a_metadata_record(monkeypatch):
+    wav = _one_second_of_wav()
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [wav]
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
+
+    job = jobs.create()
+    jobs.run(job, "https://example.com/an-article", "Iapetus")
+
+    assert job.state == "done"
+    episode = store.load_meta(job.audio_id)
+    assert episode is not None
+    assert episode.url == "https://example.com/an-article"
+    assert episode.host == "example.com"
+    assert episode.title == "An Article"
+    assert episode.voice == "Iapetus"
+    assert episode.language == "de"
+    assert episode.chars == len("Ein Satz.")
+    assert episode.words == 2
+    assert episode.duration == pytest.approx(1.0, abs=0.05)
+    assert episode.size_bytes == len(b"fake mp3")
+    assert episode.cost_eur > 0
+    assert len(episode.peaks) == config.WAVEFORM_BUCKETS
+    assert episode.chunk_seconds == pytest.approx([1.0], abs=0.05)
+    assert episode.created  # an ISO date, whatever today is
+
+
+def test_a_finished_job_stores_mp3_not_wav(monkeypatch):
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
+
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert store.audio_path(job.audio_id).suffix == ".mp3"
+    assert store.audio_path(job.audio_id).read_bytes() == b"fake mp3"
+
+
+def test_scratch_chunks_are_cleared_once_the_episode_is_stored(monkeypatch):
+    from backend import cache
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
+    cache.write_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de"), b"scratch")
+
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert cache.read_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de")) is None
+
+
+def test_an_already_stored_episode_skips_synthesis_entirely(monkeypatch):
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("synthesis ran for an episode already on disk")
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", must_not_run)
+
+    key = store.audio_key("https://example.com/a", "Iapetus", "de")
+    store.save_audio(key, b"already here")
+
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert job.state == "done"
+    assert job.audio_id == key
+
+
+def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):
+    from backend import errors
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+    )
+
+    def broken(data):
+        raise errors.PipelineError(errors.FFMPEG_MISSING)
+
+    monkeypatch.setattr(jobs.encode, "to_mp3", broken)
+
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert job.state == "error"
+    assert job.error == errors.FFMPEG_MISSING
+    key = store.audio_key("https://example.com/a", "Iapetus", "de")
+    assert not store.has_audio(key)
+    assert store.load_meta(key) is None
+
+
+def _one_second_of_wav() -> bytes:
+    import io
+    import wave
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(config.SAMPLE_RATE)
+        writer.writeframes(b"\x00\x00" * config.SAMPLE_RATE)
+    return buffer.getvalue()
