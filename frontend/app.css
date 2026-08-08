@@ -69,8 +69,11 @@
 
 .hero { max-width: 560px; position: relative; }
 .hero h1 { font-size: 44px; line-height: 1.05; margin: var(--space-4) 0 var(--space-3); }
-.hero p  { font-size: 15px; color: var(--color-neutral-700); max-width: 420px;
-           margin: 0 0 var(--space-6); }
+/* .lede, not `.hero p`: the hero also holds two 12px .note paragraphs (the 3g
+   line under Ausgabesprache and the inline form error), and a descendant
+   selector on the element would outrank .note and blow both up to 15px. */
+.hero .lede { font-size: 15px; color: var(--color-neutral-700); max-width: 420px;
+              margin: 0 0 var(--space-6); }
 
 .row { display: flex; align-items: center; gap: var(--space-2); }
 .row-fields { display: flex; flex-wrap: wrap; gap: var(--space-6) var(--space-8); }
@@ -83,7 +86,7 @@
 .note { font-size: 12px; color: var(--color-neutral-600); }
 /* Inline form validation — the voice/URL message from the API, under the
    fields rather than in an alert(). */
-.note.is-error { color: var(--app-error); }
+.form-error { margin: var(--space-3) 0 0; color: var(--app-error); }
 
 /* 3g wants a not-yet-working control "visible, disabled, not hidden, at the
    system's 45% disabled opacity". styles.css defines that opacity for .btn
@@ -99,6 +102,19 @@
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; margin: -1px; padding: 0; border: 0;
 }
+
+/* The canvas separates the blocks of the Aufnehmen column by space-6. These
+   are classes rather than the handoff's inline `style="margin-top:…"` so that
+   no design value lives in the markup — see the plan's acceptance criteria. */
+.stack { margin-top: var(--space-6); }
+.field > .note { margin: 8px 0 0; }   /* the 3g line under a .seg */
+#job-slot:not(:empty) { margin-top: var(--space-6); }
+
+/* the narration preview under the job card (1c, 3a) */
+.article { margin-top: var(--space-6); }
+.article-head { display: flex; align-items: baseline; gap: var(--space-3); }
+.article-title { font-size: 20px; margin: 0; }
+.article .transcript { margin-top: var(--space-2); max-width: 640px; }
 
 /* ---------- job card: running / done / error ---------- */
 
@@ -252,7 +268,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .mini .ep-progress { height: 3px; margin-top: 5px; }
 
   .hero h1 { font-size: 30px; line-height: 1.08; }
-  .hero p  { font-size: 14px; }
+  .hero .lede { font-size: 14px; }
   h1 { font-size: 26px; }
 
   /* stack input + button, both 48px */

@@ -3,142 +3,122 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f5ead8">
 <title>URL zu Podcast</title>
-<style>
-  :root { color-scheme: light dark; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; line-height: 1.6;
-  }
-  h1 { font-size: 1.5rem; margin-bottom: 1.5rem; }
-  .row { display: flex; gap: .5rem; margin-bottom: 1rem; }
-  input[type=url] { flex: 1; padding: .6rem .7rem; font-size: 1rem;
-    border: 1px solid #8884; border-radius: .4rem; background: transparent; color: inherit; }
-  button { padding: .6rem 1.2rem; font-size: 1rem; border-radius: .4rem;
-    border: 1px solid #8884; cursor: pointer; background: #8882; color: inherit; }
-  button:disabled { opacity: .5; cursor: default; }
-  fieldset { border: 0; padding: 0; margin: 0 0 1rem; display: flex; gap: 1rem; align-items: center; }
-  #status { min-height: 1.6rem; color: #888; }
-  #status.error { color: #c0392b; }
-  progress { width: 100%; height: .4rem; margin: .5rem 0 1rem; }
-  audio { width: 100%; margin-top: .5rem; }
-  details { margin-top: 1.5rem; }
-  #text { white-space: pre-wrap; margin-top: .75rem; }
-  [hidden] { display: none !important; }
-</style>
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <h1>URL zu Podcast</h1>
+<div class="app">
 
-  <div class="row">
-    <input type="url" id="url" placeholder="https://…" autocomplete="off">
-    <button id="start">Start</button>
-  </div>
+  <header class="nav app-nav">
+    <span class="nav-brand">URL zu Podcast</span>
+    <a href="#aufnehmen" data-tab="aufnehmen">Aufnehmen</a>
+    <a href="#bibliothek" data-tab="bibliothek">Bibliothek</a>
+    <a href="#stapel" data-tab="stapel">Stapel</a>
+    <a href="#nutzung" data-tab="nutzung">Nutzung</a>
+  </header>
 
-  <fieldset id="voices">
-    <label><input type="radio" name="voice" value="Iapetus" checked> Iapetus</label>
-    <label><input type="radio" name="voice" value="Umbriel"> Umbriel</label>
-  </fieldset>
+  <main class="pad">
+    <div class="blob blob-lg" aria-hidden="true"></div>
+    <div class="blob blob-sm" aria-hidden="true"></div>
 
-  <p id="status"></p>
-  <progress id="progress" value="0" max="1" hidden></progress>
+    <!-- ===== Aufnehmen ===== -->
+    <section data-screen="aufnehmen">
+      <div class="hero">
+        <h1>Ein Link.<br>Fünf Minuten Hören.</h1>
+        <p class="lede">Artikel einfügen, Stimme wählen, zuhören. Fertige Folgen bleiben lokal gespeichert.</p>
 
-  <audio id="player" controls hidden></audio>
+        <div class="row url-row">
+          <input class="input" id="url" type="url" inputmode="url" autocomplete="off"
+                 spellcheck="false" placeholder="https://…">
+          <button class="btn btn-primary" id="start">Start</button>
+        </div>
 
-  <details id="transcript" hidden>
-    <summary>Text zum Mitlesen</summary>
-    <div id="text"></div>
-  </details>
+        <div class="row-fields stack">
+          <div class="field">
+            <label id="voice-label">Stimme</label>
+            <div class="seg" id="voice" role="radiogroup" aria-labelledby="voice-label">
+              <label class="seg-opt"><input type="radio" name="voice" value="Iapetus" checked>Iapetus</label>
+              <label class="seg-opt"><input type="radio" name="voice" value="Umbriel">Umbriel</label>
+            </div>
+          </div>
+          <div class="field">
+            <label id="language-label">Ausgabesprache</label>
+            <!-- 3g: visible, disabled, not hidden — hiding it would shift the
+                 layout when Phase 3 turns it on. -->
+            <div class="seg" id="language" role="radiogroup" aria-labelledby="language-label">
+              <label class="seg-opt"><input type="radio" name="language" value="de" checked disabled>Deutsch</label>
+              <label class="seg-opt"><input type="radio" name="language" value="en" disabled>English</label>
+              <label class="seg-opt"><input type="radio" name="language" value="fr" disabled>Français</label>
+            </div>
+            <p class="note">Zurzeit nur Deutsch. Weitere Sprachen folgen.</p>
+          </div>
+        </div>
 
-<script>
-const urlInput = document.getElementById('url');
-const startButton = document.getElementById('start');
-const statusLine = document.getElementById('status');
-const progressBar = document.getElementById('progress');
-const player = document.getElementById('player');
-const transcript = document.getElementById('transcript');
-const textPanel = document.getElementById('text');
+        <p class="note form-error" id="voice-error" hidden></p>
+      </div>
 
-let pollTimer = null;
+      <!-- the job card: running / done / error. Filled by app.js. -->
+      <div id="job-slot"></div>
+      <!-- The card itself is rebuilt every second by the poll, so the live
+           region is this separate one-line summary instead. -->
+      <p id="job-status" class="sr-only" aria-live="polite"></p>
 
-function setBusy(busy) {
-  startButton.disabled = busy;
-  urlInput.disabled = busy;
-  document.querySelectorAll('input[name=voice]').forEach(r => r.disabled = busy);
-}
+      <!-- narration preview, shown as soon as job.text arrives -->
+      <div class="article" id="article" hidden>
+        <div class="article-head">
+          <h2 class="article-title" id="article-title"></h2>
+          <span class="tag tag-neutral" id="article-host"></span>
+        </div>
+        <div class="transcript">
+          <p id="article-text"></p>
+        </div>
+      </div>
 
-function fail(message) {
-  clearInterval(pollTimer);
-  statusLine.textContent = message;
-  statusLine.classList.add('error');
-  progressBar.hidden = true;
-  setBusy(false);
-}
+      <p class="note stack">Nicht jede Seite lässt sich abrufen.
+        Wenn nicht, gibt es eine Fehlermeldung statt eines erfundenen Artikels.</p>
+    </section>
 
-async function start() {
-  const url = urlInput.value.trim();
-  if (!url) return;
+    <!-- ===== not built until later phases ===== -->
+    <section data-screen="bibliothek" hidden>
+      <h1>Bibliothek</h1>
+      <p class="note">Kommt in einer späteren Version. Fertige Folgen liegen bereits auf der
+        Platte — bis dahin über „Anhören“ nach dem Lauf.</p>
+      <div class="ghosts stack">
+        <div class="ghost"></div><div class="ghost"></div><div class="ghost"></div>
+      </div>
+    </section>
 
-  clearInterval(pollTimer);
-  statusLine.classList.remove('error');
-  statusLine.textContent = 'Starting…';
-  progressBar.hidden = false;
-  progressBar.value = 0;
-  player.hidden = true;
-  transcript.hidden = true;
-  setBusy(true);
+    <section data-screen="stapel" hidden>
+      <h1>Stapel</h1>
+      <p class="note">Kommt in einer späteren Version.</p>
+      <div class="ghosts stack">
+        <div class="ghost is-pill"></div><div class="ghost is-pill"></div>
+      </div>
+    </section>
 
-  const voice = document.querySelector('input[name=voice]:checked').value;
+    <section data-screen="nutzung" hidden>
+      <h1>Nutzung</h1>
+      <p class="note">Kommt in einer späteren Version.</p>
+      <div class="ghosts stack">
+        <div class="ghost"></div><div class="ghost"></div>
+      </div>
+    </section>
 
-  let response;
-  try {
-    response = await fetch('/process', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({url, voice})
-    });
-  } catch (e) {
-    return fail('Server not reachable. Is it still running?');
-  }
+    <section data-screen="folge" hidden>
+      <h1>Folge</h1>
+      <p class="note">Der Player kommt in einer späteren Version.</p>
+    </section>
+  </main>
 
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    return fail(body.detail || 'Request rejected.');
-  }
+  <!-- Outside every section on purpose: a section swap must never stop
+       playback, and Phase 8's mini-player depends on this element surviving
+       navigation. -->
+  <audio id="audio" preload="none"></audio>
 
-  const {job_id} = await response.json();
-  pollTimer = setInterval(() => poll(job_id), 1000);
-  poll(job_id);
-}
-
-async function poll(jobId) {
-  let response;
-  try {
-    response = await fetch(`/status/${jobId}`);
-  } catch (e) {
-    return fail('Server not reachable. Is it still running?');
-  }
-  if (!response.ok) return fail('Job not found.');
-
-  const job = await response.json();
-  statusLine.textContent = job.stage || job.state;
-  progressBar.value = job.progress || 0;
-
-  if (job.state === 'error') return fail(job.error || 'Something went wrong.');
-
-  if (job.state === 'done') {
-    clearInterval(pollTimer);
-    progressBar.hidden = true;
-    setBusy(false);
-    player.src = `/audio/${job.audio_id}`;
-    player.hidden = false;
-    textPanel.textContent = job.text || '';
-    transcript.hidden = false;
-  }
-}
-
-startButton.addEventListener('click', start);
-urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
-</script>
+</div>
+<script src="/static/app.js"></script>
 </body>
 </html>
