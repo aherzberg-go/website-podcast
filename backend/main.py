@@ -14,6 +14,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend import config, disk, jobs, store
@@ -22,7 +23,8 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
 )
 
-FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+FRONTEND = FRONTEND_DIR / "index.html"
 
 app = FastAPI(title="URL to Podcast")
 
@@ -74,3 +76,8 @@ def audio_file(audio_id: str) -> FileResponse:
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(FRONTEND, media_type="text/html")
+
+
+# Mounted at /static, not at /, so it cannot shadow /process, /status or
+# /audio. Declared last for the same reason.
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

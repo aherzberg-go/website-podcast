@@ -1,0 +1,310 @@
+/* app.css — the layout layer for URL zu Podcast.
+ *
+ * Load AFTER the design system:
+ *   <link rel="stylesheet" href="styles.css">
+ *   <link rel="stylesheet" href="app.css">
+ *
+ * styles.css owns tokens and components (.btn, .card, .input, .seg, .tag,
+ * .table, .nav, .dialog). This file owns only what the app adds on top:
+ * page shell, waveform, decorative blobs, episode rows, the mobile shell.
+ * Every value here reads from a token — no new hexes except the error red,
+ * which the design system does not define and which is carried over from the
+ * prototype's own frontend.
+ *
+ * One breakpoint: 720px. Everything above it is the desktop layout; the
+ * media query at the bottom is the entire mobile layout.
+ */
+
+/* --- Local fixes, applied when vendoring. See
+   docs/superpowers/plans/2026-08-08-phase-2-frontend-aufnehmen.md --- */
+
+:root {
+  --app-col: 900px;          /* content column width */
+  --app-error: #c0392b;
+  --app-error-ink: #7d2018;
+  --app-error-fill: color-mix(in srgb, var(--app-error) 8%, var(--color-neutral-100));
+  --app-error-tint: color-mix(in srgb, var(--app-error) 18%, transparent);
+  --app-tabbar-h: 68px;
+  --app-mini-h: 56px;
+}
+
+/* ---------- page shell ---------- */
+
+.app {
+  min-height: 100vh;      /* fallback for browsers without dvh */
+  min-height: 100dvh;     /* iOS: 100vh exceeds the visible viewport */
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* Left-anchored, NOT centered: the design system hugs the left edge, and a
+   fixed column that never re-centers keeps the URL field in the same place
+   as the window resizes. */
+.app-nav,
+.pad {
+  width: 100%;
+  max-width: var(--app-col);
+  margin-inline: 0;
+}
+
+/* styles.css sets .nav { border-bottom: none }; the handoff and every canvas
+   screen show a 1px divider under the header. Restore it here. */
+.app-nav { border-bottom: 1px solid var(--color-divider); }
+
+.pad {
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  position: relative;
+  overflow: hidden;      /* clips .blob */
+}
+
+.blob {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.blob-lg { width: 280px; height: 280px; right: -90px; top: -70px;
+           background: var(--color-accent-2-200); opacity: .55; }
+.blob-sm { width: 120px; height: 120px; right: 120px; top: 150px;
+           background: var(--color-accent-200); opacity: .6; }
+
+.hero { max-width: 560px; position: relative; }
+.hero h1 { font-size: 44px; line-height: 1.05; margin: var(--space-4) 0 var(--space-3); }
+.hero p  { font-size: 15px; color: var(--color-neutral-700); max-width: 420px;
+           margin: 0 0 var(--space-6); }
+
+.row { display: flex; align-items: center; gap: var(--space-2); }
+.row-fields { display: flex; flex-wrap: wrap; gap: var(--space-6) var(--space-8); }
+
+.url-row .input  { flex: 1; min-height: 52px; font-size: 15px;
+                   background: var(--color-neutral-100); }
+.url-row .btn    { min-height: 52px; padding-inline: 28px; font-size: 15px; }
+.url-row .input:disabled { background: var(--color-neutral-200); opacity: .7; }
+
+.note { font-size: 12px; color: var(--color-neutral-600); }
+/* Inline form validation — the voice/URL message from the API, under the
+   fields rather than in an alert(). */
+.note.is-error { color: var(--app-error); }
+
+/* 3g wants a not-yet-working control "visible, disabled, not hidden, at the
+   system's 45% disabled opacity". styles.css defines that opacity for .btn
+   only, and a .seg's radios are visually hidden, so a disabled .seg would
+   otherwise look fully live. Also covers the voice .seg while a job runs. */
+.seg:has(input:disabled) { opacity: .45; }
+.seg:has(input:disabled) .seg-opt { cursor: not-allowed; }
+
+/* For text that exists only for a screen reader: the polite live region that
+   announces job progress. Kept out of the job card itself, which is rebuilt
+   from scratch on every one-second poll and would re-announce wholesale. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; margin: -1px; padding: 0; border: 0;
+}
+
+/* ---------- job card: running / done / error ---------- */
+
+.job { gap: var(--space-4); padding: var(--space-6); }
+.job-head { display: flex; align-items: center; gap: var(--space-3); }
+.job-head .job-meta { margin-left: auto; font-size: 13px; color: var(--color-neutral-700); }
+.job-foot { display: flex; gap: var(--space-6); font-size: 12px; color: var(--color-neutral-700); }
+
+.bar { height: 8px; border-radius: 999px; background: var(--color-neutral-300); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 999px; background: var(--color-accent); }
+
+.chunks { display: flex; gap: 6px; }
+.chunks > i { flex: 1; height: 6px; border-radius: 999px; background: var(--color-neutral-300); }
+.chunks > i.is-done    { background: var(--color-accent-2-500); }
+.chunks > i.is-running { background: var(--color-accent-400); }
+
+.job.is-done { background: var(--color-accent-2-100); }
+.job.is-done .bar { background: var(--color-accent-2-500); }
+.job.is-done .wf > i { background: var(--color-accent-2-500); }
+/* The canvas draws the done card's waveform shorter than the player's. */
+.job.is-done .wf { height: 34px; }
+
+.job.is-error { background: var(--app-error-fill); }
+.job.is-error { gap: var(--space-3); }   /* canvas is tighter than .job's space-4 */
+.job.is-error p { margin: 0; font-size: 15px; }
+.job.is-error .job-hint { font-size: 13px; color: var(--color-neutral-700); max-width: 560px; }
+.tag-error { background: var(--app-error-tint); color: var(--app-error-ink); }
+.input.is-error { border-color: var(--app-error); }
+
+/* ---------- player ---------- */
+
+.wf { display: flex; align-items: center; gap: 3px; height: 44px; }
+.wf > i { flex: none; width: 3px; border-radius: 999px; background: var(--color-neutral-400); }
+.wf > i.is-played { background: var(--color-accent); }
+
+.player { padding: var(--space-6); gap: var(--space-4); }
+.player-controls { display: flex; align-items: center; gap: var(--space-4); }
+.player-controls .btn-play { width: 52px; height: 52px; padding: 0; font-size: 18px; }
+.player-time { font-size: 13px; color: var(--color-neutral-700); font-variant-numeric: tabular-nums; }
+.player-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
+.player-right .btn { min-height: 36px; font-size: 13px; }
+
+.player-body { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8);
+               margin-top: var(--space-6); }
+/* No chapters from the model: one column, transcript runs two-up instead. */
+.player-body.no-chapters { grid-template-columns: 1fr; }
+.player-body.no-chapters .transcript p { column-count: 2; column-gap: var(--space-8); }
+
+.chapter { display: flex; gap: var(--space-3); padding: 10px 0; font-size: 14px;
+           border-bottom: 1px solid var(--color-divider); }
+.chapter:last-child { border-bottom: 0; }
+.chapter time { color: var(--color-neutral-600); font-variant-numeric: tabular-nums; }
+.chapter.is-current { color: var(--color-accent-700); font-weight: 600; }
+.chapter.is-current time { color: inherit; }
+
+.transcript p { margin: 0; font-size: 14px; line-height: 1.75; color: var(--color-neutral-800); }
+
+/* ---------- library ---------- */
+
+.ep-list { display: flex; flex-direction: column; gap: var(--space-3); }
+.ep {
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: calc(var(--radius-lg) * 1.15);
+  background: var(--color-neutral-100);
+}
+.ep.is-playing { background: var(--color-surface); }
+.ep-main  { flex: 1; min-width: 0; }
+.ep-title { font-size: 15px; font-weight: 600; overflow: hidden;
+            text-overflow: ellipsis; white-space: nowrap; }
+.ep-meta  { font-size: 12px; color: var(--color-neutral-700); }
+.ep-dur   { font-size: 13px; color: var(--color-neutral-700);
+            font-variant-numeric: tabular-nums; width: 52px; text-align: right; }
+.ep .btn  { width: 44px; height: 44px; padding: 0; flex: none; }
+.ep-progress { height: 4px; border-radius: 999px; background: var(--color-neutral-300);
+               margin-top: 8px; overflow: hidden; }
+.ep-progress > i { display: block; height: 100%; background: var(--color-accent); }
+
+/* ---------- queue ---------- */
+
+.queue { display: flex; flex-direction: column; gap: var(--space-2); }
+.q-item { display: flex; align-items: center; gap: var(--space-2);
+          padding: 10px 14px; border-radius: 999px; background: var(--color-neutral-200); }
+.q-item span { font-size: 13px; flex: 1; overflow: hidden;
+               text-overflow: ellipsis; white-space: nowrap; }
+.q-item.is-running { background: var(--color-accent-100); }
+.q-item.is-failed  { background: color-mix(in srgb, var(--app-error) 10%, transparent); }
+
+textarea.input { min-height: 130px; border-radius: var(--radius-md);
+                 font-size: 13px; line-height: 1.7; background: var(--color-neutral-100); }
+
+/* ---------- usage ---------- */
+
+.stats { display: flex; gap: var(--space-4); }
+.stat { flex: 1; gap: 4px; padding: var(--space-4) var(--space-6); }
+.stat b { font-family: var(--font-heading); font-weight: 400; font-size: 32px; }
+.stat small { font-size: 12px; color: var(--color-neutral-700); }
+.stat.is-saving { background: var(--color-accent-2-100); }
+.stat.is-saving .card-kicker { color: var(--color-accent-2-700); }
+.stat.is-zero b { color: var(--color-neutral-500); }
+
+.chart { display: flex; align-items: flex-end; gap: 8px; height: 110px; }
+.chart > i { flex: 1; background: var(--color-accent-300); border-radius: 8px 8px 0 0; }
+.chart > i.is-peak { background: var(--color-accent); }
+.chart.is-empty > i { height: 100%; background: var(--color-neutral-200); }
+
+.is-cached { color: var(--color-accent-2-700); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- empty states ---------- */
+
+.ghosts { display: flex; flex-direction: column; gap: var(--space-2); }
+.ghost { height: 64px; border: 1.5px dashed var(--color-neutral-300);
+         border-radius: calc(var(--radius-lg) * 1.15); }
+.ghost:nth-child(2) { opacity: .6; }
+.ghost:nth-child(3) { opacity: .3; }
+.ghost.is-pill { height: 42px; border-radius: 999px; }
+
+/* ---------- mobile shell: hidden until the breakpoint ---------- */
+
+.tabbar, .mini { display: none; }
+
+@media (max-width: 720px) {
+  .pad { padding: var(--space-4) var(--space-4) var(--space-6);
+         padding-bottom: calc(var(--app-tabbar-h) + var(--space-6)); }
+  .has-mini .pad { padding-bottom: calc(var(--app-tabbar-h) + var(--app-mini-h) + var(--space-4)); }
+
+  /* header keeps the brand, loses the links — they move to the tab bar */
+  .app-nav .nav-brand { font-size: 17px; }
+  .app-nav a { display: none; }
+  .app-nav .nav-summary { margin-left: auto; font-size: 11px; color: var(--color-neutral-600); }
+
+  .tabbar {
+    display: flex; position: fixed; inset: auto 0 0 0; z-index: 20;
+    background: var(--color-bg); border-top: 1px solid var(--color-divider);
+    padding: 10px 0 18px;                 /* bottom pad clears the home indicator */
+  }
+  .tabbar a { flex: 1; text-align: center; font-size: 11px; padding: 8px 0;
+              color: var(--color-neutral-600); text-decoration: none; }
+  .tabbar a[aria-current="page"] { color: var(--color-accent-700); font-weight: 600; }
+
+  .mini {
+    display: flex; align-items: center; gap: var(--space-3);
+    position: fixed; z-index: 20;
+    left: var(--space-3); right: var(--space-3); bottom: var(--app-tabbar-h);
+    padding: 8px 10px; border-radius: 999px;
+    background: var(--color-surface); box-shadow: var(--shadow-md);
+  }
+  .mini .btn { width: 40px; height: 40px; padding: 0; flex: none; }
+  .mini .ep-title { font-size: 13px; }
+  .mini .ep-progress { height: 3px; margin-top: 5px; }
+
+  .hero h1 { font-size: 30px; line-height: 1.08; }
+  .hero p  { font-size: 14px; }
+  h1 { font-size: 26px; }
+
+  /* stack input + button, both 48px */
+  .url-row { flex-direction: column; align-items: stretch; }
+  .url-row .input, .url-row .btn { min-height: 48px; width: 100%; padding-inline: 18px; }
+
+  /* segmented controls go full width, 44px targets */
+  .seg { display: flex; width: 100%; }
+  .seg .seg-opt { flex: 1; justify-content: center; min-height: 44px; }
+  .row-fields { flex-direction: column; gap: var(--space-4); }
+  .row-fields > .field { width: 100%; }
+
+  .job { padding: var(--space-4); gap: var(--space-3); }
+  .job-foot { flex-direction: column; gap: 2px; font-size: 11px; }
+  .chunks { gap: 4px; }
+
+  .wf { height: 36px; gap: 2px; }
+  .wf > i { width: 2px; }
+  .player { padding: var(--space-4); gap: var(--space-3); }
+  .player-controls .btn-play { width: 56px; height: 56px; font-size: 20px; }
+  .player-controls .btn { width: 44px; height: 44px; padding: 0; font-size: 12px; }
+  .player-right { margin-left: auto; }
+  .player-right .seg { order: 2; }
+  .player-speed { width: 100%; }          /* speed control drops to its own row */
+  .player-body { grid-template-columns: 1fr; gap: var(--space-4); }
+  .player-body.no-chapters .transcript p { column-count: 1; }
+  .chapter { padding: 12px 0; }
+
+  .ep { padding: var(--space-3); gap: var(--space-3); border-radius: var(--radius-lg); }
+  .ep-title { font-size: 14px; }
+  .ep-meta  { font-size: 11px; }
+  .ep-dur   { display: none; }            /* duration folds into .ep-meta */
+
+  .q-item { padding: 12px 14px; }
+
+  /* table becomes a list — never a horizontal scroller */
+  .table, .table thead, .table tbody, .table tr, .table th, .table td { display: block; }
+  .table thead { display: none; }
+  .table tr { display: flex; justify-content: space-between; gap: var(--space-3);
+              padding: 10px 0; border-bottom: 1px solid var(--color-divider); }
+  .table td { padding: 0; border: 0; font-size: 14px; }
+  .table td.meta { font-size: 11px; color: var(--color-neutral-600); }
+
+  .stats { flex-wrap: wrap; gap: var(--space-2); }
+  .stat { flex: 1 1 40%; padding: var(--space-3); }
+  .stat b { font-size: 24px; }
+  .stat.is-saving { flex-basis: 100%; }
+  .chart { height: 80px; gap: 6px; }
+  .chart > i { border-radius: 6px 6px 0 0; }
+
+  .blob-sm { display: none; }
+  .blob-lg { width: 220px; height: 220px; right: -90px; top: -60px; }
+
+  .ghost { height: 56px; border-radius: var(--radius-lg); }
+}
