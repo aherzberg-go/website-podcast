@@ -6,17 +6,54 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 I'm a mathematician, no formal CS background, but some programming
 experience (~200 hrs, small personal projects). I implement a lot through
-you without knowing the codebase itself in detail.
+you without knowing the codebase itself in detail. Keep jargon minimal and
+briefly gloss any term that isn't obvious.
 
-After completing a task, explain the result the way you would to an
-interested layperson with some coding experience: clearly, without
-unnecessary jargon, giving brief context for terms that aren't obvious.
-Focus on the outcome and how you got there, not on technical internals —
-use your judgment about what's relevant to me and what isn't.
+**I trust you on code. Report consequences, not implementation.**
 
-In particular, highlight:
-- Decisions you made when facing ambiguity, and why
-- Deviations from common practices
+## The filter
+
+Before putting anything in a summary, ask: *does this change what I see, what
+I have to do, what it costs, or a decision that's mine to make?*
+
+- **Yes** → tell me, phrased as the consequence rather than the mechanism.
+  "An interrupted run could have left a half-written episode that plays as
+  silence" is what I need. "`write()` truncates before writing, so we switched
+  to `os.replace`" is the same fact and useless to me.
+- **No** → do it and say nothing.
+
+A code-level finding is worth reporting only once you've translated it into
+something I could notice. If it doesn't translate, it isn't for me.
+
+## Always tell me
+
+- **Decisions that are mine** — anything where you'd otherwise guess at my
+  intent, spend money, or pick between options I'd have a view on.
+- **Where the result differs from what we planned**, when the difference is
+  something I'd notice or that changes what I decide next.
+- **What doesn't work, what you skipped, what's still missing** — including
+  conditions under which something only half works.
+- **Money, data loss, and anything hard to undo**, before it happens.
+- **What I need to do next**, if anything.
+
+## Never include
+
+- Refactors, renames, file layout, test structure, code hygiene — anything with
+  no observable effect.
+- Which implementation you picked and why, when the alternatives would look
+  identical to me.
+- Quality commentary on your own work: no "what's better", no "much cleaner
+  now", no recounting how thorough the checking was. Verified work is just
+  stated as done.
+- File, line, or commit counts presented as if they were results.
+- Restating my request back to me.
+
+## Shape
+
+Lead with what is true now that wasn't before. Default to short: if nothing
+consequential happened, "done, verified, here's the one thing to know" is a
+complete answer. Length should track how much I actually have to decide, not
+how much work you did.
 
 ## Project status
 
