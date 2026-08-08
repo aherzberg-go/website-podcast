@@ -10,6 +10,7 @@ const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 const audio = $('#audio');
+const playbar = $('#playbar');
 
 /* ---------- routing ------------------------------------------------------ */
 
@@ -91,6 +92,35 @@ function duration(seconds) {
   return m ? `${m} min ${s} s` : `${s} s`;
 }
 
+/* ---------- playback ----------------------------------------------------- */
+
+/* The one <audio> element is never moved. It stays where index.html puts it —
+   outside every <section> and outside #job-slot — because every render replaces
+   that slot's whole subtree, and an element carried in there is taken out of
+   the document with it, which stops playback dead. Starting an episode only
+   changes the source and reveals the bar. */
+function play(audioId) {
+  $('#audio-error').hidden = true;
+  audio.src = `/audio/${audioId}`;
+  audio.controls = true;
+  playbar.hidden = false;
+  // The bar sits below the page's last paragraph, so on a short screen it can
+  // open out of sight. 'nearest' does nothing when it is already visible.
+  playbar.scrollIntoView({ block: 'nearest' });
+  audio.play().catch(() => {});   // a blocked autoplay is not an error here
+}
+
+/* Without this a failed load is completely silent: the controls appear, the
+   play button does nothing, and nothing says why. The likely cause is a file
+   that is no longer there — which is the normal state of affairs on a Cloud Run
+   instance that has been restarted. */
+audio.addEventListener('error', () => {
+  const line = $('#audio-error');
+  line.textContent = 'Die Folge lässt sich nicht laden. Vermutlich liegt die Datei '
+                   + 'nicht mehr auf dem Server — ein neuer Lauf erzeugt sie wieder.';
+  line.hidden = false;
+});
+
 /* ---------- form state --------------------------------------------------- */
 
 function setBusy(busy) {
@@ -123,16 +153,23 @@ function announce(message) {
 
 /* ---------- starting a job ----------------------------------------------- */
 
-async function start() {
-  const url = $('#url').value.trim();
-  if (!url) { $('#url').focus(); return; }
+/* Both arguments are omitted for the Start button, which reads the form. An
+   error card passes the failed job's own url and voice instead: the box is not
+   the source of truth for a retry, since it may have been edited since, and a
+   resumed job must be the article whose paid-for chunks are in the cache. */
+async function start(url, voice) {
+  const box = $('#url');
+  if (url === undefined) url = box.value.trim();
+  if (voice === undefined) voice = $('#voice input:checked').value;
+  if (!url) { box.focus(); return; }
+  // So the field never disagrees with what is actually being worked on.
+  box.value = url;
 
   showFormError('');
-  $('#url').classList.remove('is-error');
+  box.classList.remove('is-error');
   setBusy(true);
   renderJob({ state: 'pending', progress: 0 });
 
-  const voice = $('#voice input:checked').value;
   let payload;
   try {
     payload = await postJson('/process', { url, voice });
@@ -216,21 +253,50 @@ function restoreJob() {
 
 /* ---------- the narration preview ---------------------------------------- */
 
-/* The narration arrives before the audio does (job.text is set at the end of
-   step A), so it shows during synthesis rather than waiting for "done". */
+/* The narration arrives before the audio does — has_text turns true at the end
+   of step A — so the preview shows during synthesis rather than waiting for
+   "done".
+   /status carries `has_text`, not the narration itself, so the text is fetched
+   once from /text/<id> and kept here. It cannot change afterwards, and 16 KB of
+   German prose has no business riding along on a once-a-second poll.
+   `articleJobId` is set before the request goes out rather than after it comes
+   back: that is what stops a slow /text and a one-second poll from stacking up
+   half a dozen identical requests. */
+let articleJobId = null;
 let shownText = null;
 
-function renderArticle(job) {
+async function renderArticle(job) {
   const box = $('#article');
-  if (!job.text) { box.hidden = true; return; }
-  // The narration never changes once step A has finished, but poll() calls
-  // this every second — so split the text and touch the DOM only once.
-  if (job.text === shownText && !box.hidden) return;
-  shownText = job.text;
+  // Before its own narration arrives, a job must not leave the previous one's
+  // sitting under its card.
+  if (!job.has_text) { box.hidden = true; return; }
+  if (articleJobId === currentJobId) return;
+  const jobId = currentJobId;
+  articleJobId = jobId;
+
+  let text = null;
+  try {
+    const response = await fetch(`/text/${jobId}`);
+    // Not ok, or a job whose narration has not landed after all: leave the
+    // request unclaimed so the next poll asks again. poll() owns the error
+    // card; a missing preview is not worth one of its own.
+    if (response.ok) text = (await response.json()).text;
+  } catch (err) {
+    text = null;
+  }
+  // The user may have started something else while this was in flight; that
+  // newer job's preview must not be overwritten by this one.
+  if (articleJobId !== jobId) return;
+  if (!text) { articleJobId = null; return; }
+
+  // Two runs of the same article produce the same narration, so this still
+  // earns its place: nothing changed, nothing gets touched.
+  if (text === shownText && !box.hidden) return;
+  shownText = text;
   $('#article-title').textContent = job.title || '';
   $('#article-host').textContent = job.host || '';
   // First paragraph only — the full transcript belongs to the player.
-  $('#article-text').textContent = job.text.split(/\n\s*\n/)[0] || '';
+  $('#article-text').textContent = text.split(/\n\s*\n/)[0] || '';
   box.hidden = false;
 }
 
@@ -297,7 +363,7 @@ function eta(job) {
    needed to phrase it is already in the payload, which is why /status reports
    chunk counts rather than only a sentence. */
 function stageLine(job) {
-  if (!job.text) return 'Artikel wird abgerufen';
+  if (!job.has_text) return 'Artikel wird abgerufen';
   if (!job.chunks_total) return 'Synthese wird vorbereitet';
   if (job.chunks_done < job.chunks_total) {
     return `Synthese, Chunk ${Math.max(1, job.chunks_done)} von ${job.chunks_total}`;
@@ -305,11 +371,27 @@ function stageLine(job) {
   return 'Audio wird kodiert';
 }
 
+/* The backend runs one article at a time, and a second one waits at the gate.
+   It reports itself as `running` from the moment it is created — there is no
+   third state, and a job that looked stopped would invite a second click — but
+   nothing has happened to it yet: no narration, no chunks, and a clock still at
+   zero, because `elapsed` measures work and not waiting. That combination is
+   what queued looks like in the payload. The backend also spells it out in
+   `stage`, but the card does not read `stage`: it is English, and matching on it
+   is how a reworded string silently turns this card back into a lie. */
+function isQueued(job) {
+  return job.state === 'running'
+    && !job.has_text && !job.chunks_total && !job.elapsed;
+}
+
 function renderRunning(job) {
   const card = el('div', 'card job');
+  const queued = isQueued(job);
+  const line = queued ? 'Ein anderer Artikel läuft noch' : stageLine(job);
 
-  const line = stageLine(job);
-  card.append(jobHead('tag-accent', 'Läuft', line, eta(job)));
+  card.append(queued
+    ? jobHead('tag-neutral', 'Wartet', line, '')
+    : jobHead('tag-accent', 'Läuft', line, eta(job)));
 
   card.append(bar(job.progress || 0));
 
@@ -318,14 +400,35 @@ function renderRunning(job) {
   }
 
   const foot = el('div', 'job-foot');
-  foot.append(el('span', null, job.text
-    ? `Abruf abgeschlossen · ${job.text_from_cache ? 'Text aus Cache' : 'Text neu erzeugt'}`
-    : 'Abruf läuft'));
-  foot.append(el('span', null, 'Vier Chunks gleichzeitig'));
-  if (job.cost_eur) foot.append(el('span', null, `geschätzt ${euro(job.cost_eur)}`));
+  if (queued) {
+    // No timer and no estimate: both would sit at zero for as long as the wait
+    // lasts and read as a stuck job rather than a waiting one.
+    foot.append(el('span', null,
+      'Startet von selbst, sobald der laufende Artikel fertig ist'));
+  } else {
+    foot.append(el('span', null, job.has_text
+      ? `Abruf abgeschlossen · ${job.text_from_cache ? 'Text aus Cache' : 'Text neu erzeugt'}`
+      : 'Abruf läuft'));
+    foot.append(el('span', null, 'Vier Chunks gleichzeitig'));
+    if (job.cost_eur) foot.append(el('span', null, `geschätzt ${euro(job.cost_eur)}`));
+  }
   card.append(foot);
 
   announce(line);
+  return card;
+}
+
+/* A state this page has no card for. It says so, rather than falling through to
+   the running card: a confident "Läuft" for something the page cannot interpret
+   sends you waiting on a job that may not be going anywhere. */
+function renderUnknown(job) {
+  const state = String(job.state);
+  const card = el('div', 'card job');
+  card.append(jobHead('tag-neutral', 'Unklarer Zustand', `Der Server meldet „${state}“.`, ''));
+  card.append(el('p', 'job-hint',
+    'Diese Seite kennt diesen Zustand nicht. Wahrscheinlich ist der Server neuer als '
+    + 'die geladene Seite — ein Neuladen der Seite holt die passende Version.'));
+  announce(`Unklarer Zustand: ${state}.`);
   return card;
 }
 
@@ -334,7 +437,12 @@ function renderJob(job) {
   if (!job || job.state === 'idle') { slot.replaceChildren(); announce(''); return; }
   if (job.state === 'done') { slot.replaceChildren(renderDone(job)); return; }
   if (job.state === 'error') { slot.replaceChildren(renderError(job)); return; }
-  slot.replaceChildren(renderRunning(job));
+  // Explicit, not a fallthrough: every other state gets an honest card.
+  if (job.state === 'running' || job.state === 'pending') {
+    slot.replaceChildren(renderRunning(job));
+    return;
+  }
+  slot.replaceChildren(renderUnknown(job));
 }
 
 /* ---------- done -------------------------------------------------------- */
@@ -366,13 +474,13 @@ function clearCard() {
 function clearJob() {
   clearCard();
   $('#article').hidden = true;
+  articleJobId = null;
   shownText = null;
 }
 
 function renderDone(job) {
   // Pulled out of the payload so the handlers below capture two short strings
-  // rather than the whole job, whose `text` is the entire narration and would
-  // be retained for as long as the card is on screen.
+  // rather than the whole snapshot.
   const audioId = job.audio_id;
   const title = job.title;
   const card = el('div', 'card job is-done');
@@ -388,12 +496,7 @@ function renderDone(job) {
 
   const actions = el('div', 'row');
   const listen = el('button', 'btn btn-primary', 'Anhören');
-  listen.addEventListener('click', () => {
-    audio.src = `/audio/${audioId}`;
-    audio.controls = true;
-    card.append(audio);          // Phase 5 replaces this with the real player.
-    audio.play().catch(() => {}); // a blocked autoplay is not an error here
-  });
+  listen.addEventListener('click', () => play(audioId));
   actions.append(listen);
 
   // "MP3 laden", not the canvas's "WAV laden": /audio serves audio/mpeg since
@@ -495,7 +598,11 @@ function renderError(job) {
   const retry = el('button',
     resuming ? 'btn btn-primary' : `btn btn-${spec.copy ? 'ghost' : 'secondary'}`,
     resuming ? `Ab Chunk ${job.chunks_done + 1} fortsetzen` : 'Erneut versuchen');
-  retry.addEventListener('click', start);
+  // The failed job's own article, not whatever the box holds now. `offline` and
+  // `server` cards have no job behind them, so they fall back to the box.
+  const retryUrl = job.url || undefined;
+  const retryVoice = job.voice || undefined;
+  retry.addEventListener('click', () => start(retryUrl, retryVoice));
   actions.append(retry);
 
   if (spec.dismiss) {
@@ -518,7 +625,9 @@ function renderError(job) {
 
 /* ---------- wire-up ------------------------------------------------------ */
 
-$('#start').addEventListener('click', start);
+// Wrapped, not passed directly: start() now takes a url, and a click handler
+// would hand it the Event object.
+$('#start').addEventListener('click', () => start());
 $('#url').addEventListener('keydown', (event) => {
   if (event.key === 'Enter') start();
 });

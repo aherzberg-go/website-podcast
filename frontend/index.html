@@ -66,7 +66,7 @@
            region is this separate one-line summary instead. -->
       <p id="job-status" class="sr-only" aria-live="polite"></p>
 
-      <!-- narration preview, shown as soon as job.text arrives -->
+      <!-- narration preview, shown as soon as has_text turns true -->
       <div class="article" id="article" hidden>
         <div class="article-head">
           <h2 class="article-title" id="article-title"></h2>
@@ -115,8 +115,13 @@
 
   <!-- Outside every section on purpose: a section swap must never stop
        playback, and Phase 8's mini-player depends on this element surviving
-       navigation. -->
-  <audio id="audio" preload="none"></audio>
+       navigation. It must also stay out of #job-slot, whose whole subtree is
+       replaced on every poll — moving the element in there took it, and the
+       playback, out of the document with it. It is only hidden and unhidden. -->
+  <div id="playbar" hidden>
+    <audio id="audio" preload="none"></audio>
+    <p class="note form-error" id="audio-error" role="alert" hidden></p>
+  </div>
 
 </div>
 <script src="/static/app.js"></script>

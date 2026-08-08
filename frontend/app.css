@@ -147,18 +147,32 @@
    than 3b's error buttons and keeps the floor without a second breakpoint. */
 .job .row .btn { min-height: 44px; }
 
-/* The placeholder player: "Anhören" moves the app's one <audio> element into
-   the done card. Phase 5 replaces this with the designed player. */
-.job audio { width: 100%; }
+/* On .job, not only on .job.is-error: the unknown-state card carries a hint
+   paragraph too, and .card's flex gap already does the spacing. */
+.job p { margin: 0; font-size: 15px; }
+.job .job-hint { font-size: 13px; color: var(--color-neutral-700); max-width: 560px; }
 
 .job.is-error {
   background: var(--app-error-fill);
   gap: var(--space-3);   /* canvas is tighter than .job's space-4 */
 }
-.job.is-error p { margin: 0; font-size: 15px; }
-.job.is-error .job-hint { font-size: 13px; color: var(--color-neutral-700); max-width: 560px; }
 .tag-error { background: var(--app-error-tint); color: var(--app-error-ink); }
 .input.is-error { border-color: var(--app-error); }
+
+/* ---------- playback ---------- */
+
+/* The placeholder player, and the app's only <audio> element. It never moves:
+   it sits outside every <section> and outside #job-slot so that neither a
+   screen switch nor the next poll's re-render can take it out of the document
+   and stop playback. Phase 5 replaces this with the designed player.
+   The column geometry is repeated here rather than inherited, because #playbar
+   is a sibling of .pad rather than a child of it. */
+#playbar {
+  width: 100%;
+  max-width: var(--app-col);
+  padding: 0 var(--space-8) var(--space-8);
+}
+#playbar audio { display: block; width: 100%; }
 
 /* ---------- player ---------- */
 
@@ -307,7 +321,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .job .row .btn-primary { flex: 1 0 100%; }
   .job .row .btn-secondary, .job .row .btn-ghost { flex: 1 0 40%; }
   .job .row .job-meta { flex-basis: 100%; margin-left: 0; }
-  .job.is-error .job-hint { font-size: 12px; }   /* 3h drops it a step */
+  .job .job-hint { font-size: 12px; }   /* 3h drops it a step */
+
+  #playbar { padding: 0 var(--space-4) var(--space-6); }
 
   .wf { height: 36px; gap: 2px; }
   .wf > i { width: 2px; }
