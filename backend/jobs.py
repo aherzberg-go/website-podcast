@@ -6,7 +6,6 @@ without benefit. Finished results, by contrast, live on disk and survive a
 restart.
 """
 
-import datetime
 import logging
 import re
 import threading
@@ -31,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 # Every user-visible status string, in one place.
 STAGES = {
+    "queued": "Waiting for the current article…",
     "fetching": "Fetching article…",
     "synthesizing": "Synthesizing, chunk {done} of {total}…",
     "encoding": "Encoding audio…",
@@ -59,6 +59,11 @@ class Job:
     text: str | None = None
     audio_id: str | None = None
     error: str | None = None
+    # What this job was asked to do. On the record rather than only in the
+    # caller's hands, because a retry must repeat the article that failed — read
+    # back from the input box, it would silently retry whatever is in there now.
+    url: str = ""
+    voice: str = ""
     # Everything below exists so the UI can render the designed cards without
     # parsing `stage` or matching on an English error string.
     title: str = ""
@@ -77,6 +82,13 @@ class Job:
 _jobs: dict[str, Job] = {}
 _lock = threading.Lock()
 
+# One pipeline at a time, process-wide. A single episode already peaks around
+# 351 MB, so two running together exceed the deployed container and both are
+# killed mid-synthesis — after the API calls have been paid for, and with no
+# error to show. A second job waits its turn instead, which is also what a
+# later batch queue needs.
+_pipeline = threading.Semaphore(1)
+
 
 def create() -> Job:
     job = Job(id=uuid.uuid4().hex)
@@ -94,14 +106,23 @@ def snapshot(job: Job) -> dict:
     """The /status payload.
 
     Every field the UI reads is always present, so the frontend renders one
-    shape instead of guarding each key. Only the three genuinely absent-until-
+    shape instead of guarding each key. Only the two genuinely absent-until-
     known values stay optional.
+
+    The narration itself is deliberately not here — see GET /text/{job_id}.
+    This payload is fetched once a second for the length of the job, and 16 KB
+    of German prose does not need to make that trip a hundred and eighty times.
+    Its word and character counts stay, because the card shows those while the
+    body is not on screen.
     """
     elapsed = (job.finished or time.monotonic()) - job.started if job.started else 0.0
     payload = {
         "state": job.state,
         "stage": job.stage,
         "progress": job.progress,
+        "has_text": job.text is not None,
+        "url": job.url,
+        "voice": job.voice,
         "title": job.title,
         "host": job.host,
         "words": job.words,
@@ -112,8 +133,6 @@ def snapshot(job: Job) -> dict:
         "cost_eur": job.cost_eur,
         "elapsed": round(elapsed, 1),
     }
-    if job.text is not None:
-        payload["text"] = job.text
     if job.audio_id is not None:
         payload["audio_id"] = job.audio_id
     if job.error is not None:
@@ -205,7 +224,7 @@ def _synthesize_and_store(
             # would have learned it.
             host=job.host,
             title=job.title,
-            created=datetime.date.today().isoformat(),
+            created=store.created_now(),
             voice=voice,
             language=language,
             chars=job.chars,
@@ -241,48 +260,69 @@ def _fail(job: Job, message: str) -> None:
 
 
 def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> None:
-    """The whole pipeline. Never raises — failures land in job.error."""
-    try:
-        job.state = "running"
-        job.stage = STAGES["fetching"]
-        job.progress = 0.0
-        job.started = time.monotonic()
-        job.title = _title_from_url(url)  # known before the fetch
-        job.host = _host(url)
+    """The whole pipeline. Never raises — failures land in job.error.
 
-        text, from_cache = _narration(url, language)
-        job.text = text
-        job.text_from_cache = from_cache
-        job.chars = len(text)
-        job.words = len(text.split())
-        # The only figure that exists before an Episode does. Everything below
-        # replaces it with the measured one.
-        job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
+    A job that arrives while another is running waits at the gate. It reports
+    itself as running the whole time, queued stage included: the UI has no
+    third state, and a job that looked stopped would invite a second click.
+    """
+    # Before the wait, not after it: a job that fails while still queued must
+    # already know which article to offer a retry for.
+    job.url = url
+    job.voice = voice
+    job.state = "running"
+    job.stage = STAGES["queued"]
+    job.progress = 0.0
+    # `with`, so that the gate is released on every way out of the block —
+    # including the crash paths below and a shutdown signal, neither of which
+    # must leave every later job waiting forever on a job that is gone.
+    with _pipeline:
+        try:
+            job.stage = STAGES["fetching"]
+            # The clock starts with the work, not with the queueing: `elapsed`
+            # is divided by the chunks done to project a finishing time, and is
+            # shown afterwards as how long the episode took. A wait counted into
+            # it would overstate both.
+            job.started = time.monotonic()
+            job.title = _title_from_url(url)  # known before the fetch
+            job.host = _host(url)
 
-        audio_id = store.audio_key(url, voice, language)
-        # is_complete, not has_audio: a stored episode is both halves, and what
-        # counts as complete is the store's business. See store.is_complete.
-        if store.is_complete(audio_id):
-            episode = store.load_meta(audio_id)
-        else:
-            episode = _synthesize_and_store(job, url, voice, language, text, audio_id)
-        # One reconcile for both paths: the Episode is the source of truth for
-        # what an episode cost and how many chunks it took.
-        if episode is not None:
-            job.cost_eur = episode.cost_eur
-            job.chunks_total = job.chunks_done = len(episode.chunk_seconds)
+            text, from_cache = _narration(url, language)
+            job.text = text
+            job.text_from_cache = from_cache
+            job.chars = len(text)
+            job.words = len(text.split())
+            # The only figure that exists before an Episode does. Everything
+            # below replaces it with the measured one.
+            job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
 
-        job.audio_id = audio_id
-        job.stage = STAGES["done"]
-        job.progress = 1.0
-        job.state = "done"
-        job.finished = time.monotonic()
-    except errors.PipelineError as exc:
-        logger.warning("Job %s failed: %s", job.id, exc)
-        _fail(job, str(exc))
-    except Exception:  # nothing may escape into the thread
-        logger.exception("Job %s crashed", job.id)
-        _fail(job, errors.SYNTHESIS_FAILED)
+            audio_id = store.audio_key(url, voice, language)
+            # is_complete, not has_audio: a stored episode is both halves, and
+            # what counts as complete is the store's business. See
+            # store.is_complete.
+            if store.is_complete(audio_id):
+                episode = store.load_meta(audio_id)
+            else:
+                episode = _synthesize_and_store(
+                    job, url, voice, language, text, audio_id
+                )
+            # One reconcile for both paths: the Episode is the source of truth
+            # for what an episode cost and how many chunks it took.
+            if episode is not None:
+                job.cost_eur = episode.cost_eur
+                job.chunks_total = job.chunks_done = len(episode.chunk_seconds)
+
+            job.audio_id = audio_id
+            job.stage = STAGES["done"]
+            job.progress = 1.0
+            job.state = "done"
+            job.finished = time.monotonic()
+        except errors.PipelineError as exc:
+            logger.warning("Job %s failed: %s", job.id, exc)
+            _fail(job, str(exc))
+        except Exception:  # nothing may escape into the thread
+            logger.exception("Job %s crashed", job.id)
+            _fail(job, errors.SYNTHESIS_FAILED)
 
 
 def start(url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> Job:

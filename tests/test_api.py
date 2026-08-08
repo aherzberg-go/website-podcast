@@ -65,6 +65,27 @@ def test_status_of_an_unknown_job_is_404(client):
     assert client.get("/status/nope").status_code == 404
 
 
+def test_the_narration_is_fetched_once_from_its_own_route(client):
+    job = jobs.create()
+    job.text = "Erster Absatz.\n\nZweiter Absatz."
+    response = client.get(f"/text/{job.id}")
+    assert response.status_code == 200
+    assert response.json() == {"text": "Erster Absatz.\n\nZweiter Absatz."}
+
+
+def test_the_narration_of_a_job_that_has_none_yet_is_null(client):
+    job = jobs.create()
+    response = client.get(f"/text/{job.id}")
+    # 200 with null, not 404: the job exists, the narration does not exist yet,
+    # and the UI has to tell those apart from a job the server has forgotten.
+    assert response.status_code == 200
+    assert response.json() == {"text": None}
+
+
+def test_the_narration_of_an_unknown_job_is_404(client):
+    assert client.get("/text/nope").status_code == 404
+
+
 def test_audio_endpoint_serves_mp3(client):
     from backend import store
 
@@ -130,6 +151,28 @@ def test_fonts_are_served(client):
     response = client.get("/static/fonts/caprasimo-latin.woff2")
     assert response.status_code == 200
     assert response.content[:4] == b"wOF2"
+
+
+def test_the_page_and_its_assets_are_always_revalidated(client):
+    # Without this the browser invents its own freshness lifetime and can serve
+    # a stale app.js for around two days after a deploy — new markup driven by
+    # old behaviour, with nothing on screen to suggest caching. "no-cache" means
+    # "ask every time", not "do not store": the 304 answer stays cheap.
+    for path in ("/", "/static/app.js", "/static/styles.css"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers["cache-control"] == "no-cache", path
+
+
+def test_a_revalidated_asset_still_answers_304(client):
+    # The point of no-cache over no-store: the bytes are only re-sent when they
+    # actually changed.
+    first = client.get("/static/app.js")
+    second = client.get(
+        "/static/app.js", headers={"if-none-match": first.headers["etag"]}
+    )
+    assert second.status_code == 304
+    assert second.headers["cache-control"] == "no-cache"
 
 
 def test_the_static_mount_does_not_shadow_the_api(client):

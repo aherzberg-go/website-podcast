@@ -26,6 +26,13 @@ logging.basicConfig(
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 FRONTEND = FRONTEND_DIR / "index.html"
 
+# "revalidate every time", not "never store". Left to itself the browser guesses
+# a freshness lifetime from the file's age, which after a deploy can hand the
+# user a new index.html driven by an app.js up to two days old — controls that
+# do nothing, and no visible reason why. The conditional request still answers
+# 304 for unchanged files, so this costs three round trips on a page load.
+_NO_CACHE = {"Cache-Control": "no-cache"}
+
 app = FastAPI(title="URL to Podcast")
 
 
@@ -60,6 +67,21 @@ def status(job_id: str) -> dict:
     return jobs.snapshot(job)
 
 
+@app.get("/text/{job_id}")
+def text(job_id: str) -> dict:
+    """The narration, fetched once instead of ridden along on every poll.
+
+    A known job whose narration has not arrived yet answers 200 with null: the
+    job exists, its text does not, and that is a different situation from a job
+    this process has never heard of — which is what a restart looks like, and
+    the UI has to react differently to it.
+    """
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown job")
+    return {"text": job.text}
+
+
 @app.get("/audio/{audio_id}")
 def audio_file(audio_id: str) -> FileResponse:
     # disk, not cache: the key being validated is a store key, and key shaping
@@ -75,9 +97,23 @@ def audio_file(audio_id: str) -> FileResponse:
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(FRONTEND, media_type="text/html")
+    return FileResponse(FRONTEND, media_type="text/html", headers=_NO_CACHE)
+
+
+class RevalidatedStatic(StaticFiles):
+    """StaticFiles that asks the browser to check back every time.
+
+    file_response is the one place every served file passes through, 304s
+    included, and Cache-Control is one of the headers a 304 is allowed to carry
+    — so setting it here covers both answers.
+    """
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(_NO_CACHE)
+        return response
 
 
 # Mounted at /static, not at /, so it cannot shadow /process, /status or
 # /audio. Declared last for the same reason.
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+app.mount("/static", RevalidatedStatic(directory=FRONTEND_DIR), name="static")

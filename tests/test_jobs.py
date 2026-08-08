@@ -1,9 +1,17 @@
+import re
+import threading
 import time
 
 import pytest
 
 from backend import cache, config, errors, jobs, store
 from tests.conftest import make_wav, wav_saying
+
+
+def run_in_thread(job, url, voice="Iapetus") -> threading.Thread:
+    thread = threading.Thread(target=jobs.run, args=(job, url, voice), daemon=True)
+    thread.start()
+    return thread
 
 
 @pytest.fixture
@@ -122,12 +130,65 @@ def test_snapshot_omits_fields_that_are_not_set():
     assert "error" not in payload
 
 
+def test_the_narration_is_not_in_the_status_payload(stub_pipeline):
+    # 16 KB of narration re-sent once a second for the length of the job. The
+    # snapshot says only whether there is text to fetch; /text/{id} has it.
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    payload = jobs.snapshot(job)
+    assert "text" not in payload
+    assert payload["has_text"] is True
+    # The counts stay, because the card shows them without the body.
+    assert payload["words"] == 4
+    assert payload["chars"] == len("Erster Absatz.\n\nZweiter Absatz.")
+
+
+def test_a_job_without_narration_yet_reports_no_text():
+    assert jobs.snapshot(jobs.create())["has_text"] is False
+
+
 def test_snapshot_carries_the_article_identity_immediately(stub_pipeline):
     job = jobs.create()
     jobs.run(job, "https://martinfowler.com/articles/exploring-gen-ai.html", "Iapetus")
     payload = jobs.snapshot(job)
     assert payload["title"] == "Exploring Gen Ai"
     assert payload["host"] == "martinfowler.com"
+
+
+def test_snapshot_carries_the_url_and_voice_that_were_run(stub_pipeline):
+    # Without these, "try again" retries whatever is in the input box now, which
+    # need not be the article that failed.
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Umbriel")
+    payload = jobs.snapshot(job)
+    assert payload["url"] == "https://example.com/a"
+    assert payload["voice"] == "Umbriel"
+
+
+def test_a_queued_job_already_knows_its_own_article(monkeypatch, stub_pipeline):
+    # The retry has to work for a job that failed before it ever ran, too, so
+    # the url is on the record from the first moment — not once the fetch starts.
+    inside = threading.Event()
+    release = threading.Event()
+
+    def gated_fetch(url):
+        inside.set()
+        release.wait(5)
+        return "Ein Satz."
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", gated_fetch)
+    blocker = run_in_thread(jobs.create(), "https://example.com/slow")
+    assert inside.wait(5)
+    waiting = jobs.create()
+    waiter = run_in_thread(waiting, "https://example.com/queued", "Umbriel")
+    time.sleep(0.2)
+
+    assert jobs.snapshot(waiting)["url"] == "https://example.com/queued"
+    assert jobs.snapshot(waiting)["voice"] == "Umbriel"
+
+    release.set()
+    blocker.join(5)
+    waiter.join(5)
 
 
 def test_snapshot_counts_the_narration(stub_pipeline):
@@ -203,7 +264,7 @@ def test_a_pending_job_snapshot_has_every_key_the_ui_reads():
     for key in (
         "state", "stage", "progress", "words", "chars", "chunks_done",
         "chunks_total", "text_from_cache", "title", "host", "elapsed",
-        "cost_eur",
+        "cost_eur", "has_text", "url", "voice",
     ):
         assert key in payload, key
 
@@ -258,7 +319,9 @@ def test_a_finished_job_writes_a_metadata_record(monkeypatch):
     assert episode.cost_eur > 0
     assert len(episode.peaks) == config.WAVEFORM_BUCKETS
     assert episode.chunk_seconds == pytest.approx([1.0], abs=0.05)
-    assert episode.created  # an ISO date, whatever today is
+    # A UTC instant, not a bare date: on a UTC-clock container "today" is the
+    # previous day for anything made after 22:00 Berlin time.
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", episode.created)
 
 
 def test_a_finished_job_stores_mp3_not_wav(monkeypatch):
@@ -375,6 +438,104 @@ def test_a_failure_writing_metadata_leaves_no_orphan_mp3(monkeypatch):
     key = store.audio_key("https://example.com/a", "Iapetus", "de")
     assert not store.has_audio(key)  # no half-stored episode survives
     assert store.load_meta(key) is None
+
+
+def test_a_second_job_waits_instead_of_running_alongside_the_first(monkeypatch):
+    # Two episodes synthesizing at once exceed the deployed container's memory
+    # and both die mid-run, with the money already spent. The second job has to
+    # queue.
+    fetches = []
+    inside_first = threading.Event()
+    let_first_finish = threading.Event()
+
+    def gated_fetch(url):
+        fetches.append(url)
+        if url.endswith("first"):
+            inside_first.set()
+            let_first_finish.wait(5)
+        return "Ein Satz."
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", gated_fetch)
+    monkeypatch.setattr(
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
+
+    first, second = jobs.create(), jobs.create()
+    first_thread = run_in_thread(first, "https://example.com/first")
+    assert inside_first.wait(5)
+    second_thread = run_in_thread(second, "https://example.com/second")
+    time.sleep(0.2)
+
+    # The second job has not started any work of its own...
+    assert fetches == ["https://example.com/first"]
+    # ...but it is visibly waiting, and the UI has no state for that beyond
+    # "running".
+    assert second.state == "running"
+    assert second.stage == jobs.STAGES["queued"]
+    assert second.text is None
+
+    let_first_finish.set()
+    first_thread.join(5)
+    second_thread.join(5)
+    assert (first.state, second.state) == ("done", "done")
+    assert fetches == ["https://example.com/first", "https://example.com/second"]
+
+
+def test_the_clock_does_not_run_while_a_job_is_queued(monkeypatch, stub_pipeline):
+    # `elapsed` is divided by the chunks done to project a finishing time, and
+    # is shown as how long the episode took. Counting a queue wait into it would
+    # inflate both.
+    inside = threading.Event()
+    release = threading.Event()
+
+    def gated_fetch(url):
+        inside.set()
+        release.wait(5)
+        return "Ein Satz."
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", gated_fetch)
+    blocker = run_in_thread(jobs.create(), "https://example.com/slow")
+    assert inside.wait(5)
+    waiting = jobs.create()
+    waiter = run_in_thread(waiting, "https://example.com/queued")
+    time.sleep(0.3)
+
+    assert jobs.snapshot(waiting)["elapsed"] == 0.0
+
+    release.set()
+    blocker.join(5)
+    waiter.join(5)
+    # And once it does run, it measures its own work, not the wait before it.
+    assert jobs.snapshot(waiting)["elapsed"] < 0.3
+
+
+def test_a_failing_job_still_lets_the_next_one_through(monkeypatch, stub_pipeline):
+    def boom(url):
+        raise errors.PipelineError(errors.RETRIEVAL_FAILED)
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", boom)
+    jobs.run(jobs.create(), "https://example.com/dead", "Iapetus")
+
+    # A leaked lock would leave this hanging forever rather than failing fast.
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    later = jobs.create()
+    run_in_thread(later, "https://example.com/a").join(5)
+    assert later.state == "done"
+
+
+def test_an_unexpected_crash_still_lets_the_next_one_through(monkeypatch, stub_pipeline):
+    monkeypatch.setattr(
+        jobs.content_agent,
+        "fetch_narration",
+        lambda url: (_ for _ in ()).throw(ZeroDivisionError("boom")),
+    )
+    jobs.run(jobs.create(), "https://example.com/crash", "Iapetus")
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    later = jobs.create()
+    run_in_thread(later, "https://example.com/a").join(5)
+    assert later.state == "done"
 
 
 def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):

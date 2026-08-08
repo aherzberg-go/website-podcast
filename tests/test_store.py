@@ -1,4 +1,6 @@
+import datetime
 import json
+import re
 
 import pytest
 
@@ -96,6 +98,32 @@ def test_listing_is_newest_first():
 
 def test_listing_an_empty_store_is_empty():
     assert store.list_meta() == []
+
+
+def test_created_now_is_an_unambiguous_utc_timestamp():
+    # A bare date is wrong twice over on a UTC server: an episode made at 00:30
+    # Berlin time is filed under the day before, and two episodes made hours
+    # apart are indistinguishable in the library.
+    stamp = store.created_now()
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", stamp), stamp
+    now = datetime.datetime.now(datetime.UTC)
+    assert stamp[:13] == now.strftime("%Y-%m-%dT%H")
+
+
+def test_listing_orders_timestamps_within_one_day():
+    store.save_meta(an_episode(key="a" * 16, created="2026-08-08T07:15:03Z"))
+    store.save_meta(an_episode(key="b" * 16, created="2026-08-08T21:15:03Z"))
+    store.save_meta(an_episode(key="c" * 16, created="2026-08-08T13:00:00Z"))
+    assert [e.key for e in store.list_meta()] == ["b" * 16, "c" * 16, "a" * 16]
+
+
+def test_listing_still_orders_records_that_predate_timestamps():
+    # Records already on disk hold a plain date. They must keep sorting into the
+    # right place rather than all sinking to the bottom.
+    store.save_meta(an_episode(key="a" * 16, created="2026-08-07"))
+    store.save_meta(an_episode(key="b" * 16, created="2026-08-08T21:15:03Z"))
+    store.save_meta(an_episode(key="c" * 16, created="2026-08-06T09:00:00Z"))
+    assert [e.key for e in store.list_meta()] == ["b" * 16, "a" * 16, "c" * 16]
 
 
 def test_a_record_from_an_older_version_still_loads():

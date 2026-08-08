@@ -13,6 +13,7 @@ anyone may delete. Key shaping and safe writing are shared with that module via
 disk.py, so neither half imports the other.
 """
 
+import datetime
 import json
 import logging
 from dataclasses import asdict, dataclass, field, fields
@@ -36,7 +37,10 @@ class Episode:
     url: str = ""
     host: str = ""
     title: str = ""
-    created: str = ""  # ISO-8601 date, e.g. "2026-08-07"
+    # RFC-3339 UTC instant, e.g. "2026-08-08T21:15:03Z". Records written before
+    # this was a timestamp hold a plain "2026-08-07" and still read and sort
+    # correctly; see created_now.
+    created: str = ""
     voice: str = ""
     language: str = ""
     chars: int = 0
@@ -51,6 +55,23 @@ class Episode:
 
 
 _FIELD_NAMES = {f.name for f in fields(Episode)}
+
+
+def created_now() -> str:
+    """The moment an episode was made, as an RFC-3339 UTC instant.
+
+    UTC and to the second, for three reasons. A date alone taken from the
+    server's clock files a 00:30 Berlin episode under the previous day, because
+    the container's day is not the listener's. A date alone also cannot separate
+    two episodes made hours apart, which is what the library sorts on. And this
+    format sorts lexicographically, so list_meta needs no date parsing — an
+    older plain-date record still lands on the right side of any timestamp,
+    sorting as the earliest moment of its day.
+
+    Displaying it in Berlin time is the frontend's job; storing local time would
+    make the stored value ambiguous twice a year.
+    """
+    return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def audio_key(url: str, voice: str, language: str) -> str:
