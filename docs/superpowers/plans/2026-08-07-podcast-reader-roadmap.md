@@ -173,6 +173,32 @@ reading `"running"` after the instance died would describe work nobody is doing,
 where a 404 lets the UI say so honestly. `ffmpeg` is one `apt-get` line. ADC
 becomes the service account, so the recurring `gcloud auth` expiry disappears.
 
+**DEFERRED here from Phase 1: stream PCM into `ffmpeg` instead of assembling a
+WAV in memory.** Measured on 2026-08-07, on one real 16-minute episode:
+
+| | Peak RSS, Python side |
+|---|---|
+| Today, after the two cheap Phase 1 fixes | **~280 MB** (279.7 → ~222 MB was the win those fixes bought) |
+| Feeding `ffmpeg` the raw PCM frames chunk by chunk | **98.2 MB** |
+
+Identical wall time, byte-identical MP3 output. Container memory is higher than
+the Python figure — about **351 MB** for one episode, counting the tmpfs the
+scratch chunks sit on and `ffmpeg`'s own child process. That is the number that
+matters here: **two concurrent jobs would OOM a 512 MiB instance**, and the batch
+screen (Phase 6) invites exactly that, even though it serialises jobs — a second
+browser tab does not.
+
+Deliberately not done in Phase 1. The remaining peak is set inside
+`audio.concat_wav`, which builds the whole episode as one `bytes` object; getting
+rid of it means the assembled-WAV step stops existing as a value and becomes a
+producer feeding a subprocess's stdin, with the duration and the waveform peaks
+computed on the way past rather than read back from a finished buffer. That is
+more moving parts, in the one place where a mistake is inaudible until someone
+listens to the whole episode — bought for memory that costs nothing on this
+machine and only matters once the app runs on a small Cloud Run instance. Decide
+it here, on these numbers: if the instance is sized at 1 GiB or more and one job
+at a time is genuinely enough, the current code is fine as it stands.
+
 ---
 
 ## Cross-cutting decisions already made
@@ -203,3 +229,10 @@ becomes the service account, so the recurring `gcloud auth` expiry disappears.
   page and `response.json()` into a throw. Handled in Phase 9.
 - **Closing the tab mid-synthesis** on Cloud Run kills the instance within 15
   minutes. The per-chunk cache turns that from lost money into a cheap retry.
+- **Memory per job is ~280 MB Python-side, ~351 MB of container memory** for one
+  16-minute episode, because the whole episode is assembled in memory as a WAV
+  before encoding. A 512 MiB instance therefore holds exactly one job, and two
+  concurrent jobs would OOM it. Mitigations, in increasing order of effort: size
+  the instance at 1 GiB, or take the deferred streaming-encode item in Phase 9
+  (measured at 98.2 MB, same wall time, byte-identical output). Costs nothing
+  locally, so this is a deployment risk only.

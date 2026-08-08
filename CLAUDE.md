@@ -27,7 +27,7 @@ Implemented and verified end to end on 2026-08-07. See
 
 ```bash
 uv sync                                        # install
-uv run pytest                                  # 68 tests, no network access
+uv run pytest                                  # 152 tests, no network access
 uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
 ```
 
@@ -54,7 +54,7 @@ opening the HTML as a `file://` URL would trigger CORS errors against the API.
 ```
 POST /process   {url}   → {job_id}     returns immediately
 GET  /status/{job_id}   → {state, stage, progress, text?, audio_id?, error?}
-GET  /audio/{audio_id}  → audio/wav
+GET  /audio/{audio_id}  → audio/mpeg
 ```
 
 Work runs in a background thread; jobs live in an in-process dict. Polling
@@ -63,11 +63,13 @@ synthesize and a single long request risks a browser timeout after all the
 API cost has already been spent.
 
 Pipeline: `URL → content_agent (Gemini + url_context tool) → German text
-→ paragraph chunks → tts_agent (one Gemini TTS call per chunk) → WAV
-concatenation → cached .wav`.
+→ paragraph chunks → tts_agent (one TTS call per chunk) → WAV
+concatenation → MP3 via ffmpeg → stored episode`.
 
-Results are cached under `cache/<sha256(url)[:16]>.{txt,wav}` and checked
-before any API call.
+Nothing is spent twice: the narration and each synthesized chunk live in
+`backend/cache/`, the finished episode and its metadata in
+`backend/episodes/<sha256(url|voice|language)[:16]>.{mp3,json}`, and both are
+checked before any API call.
 
 ## Decisions with non-obvious reasoning
 
@@ -82,11 +84,20 @@ before any API call.
   download on a phone. It is not a Python dependency, and `pydub` stays
   forbidden regardless. Install with `brew install ffmpeg` locally, or one
   `apt-get install ffmpeg` line in a container.
-- **`backend/cache/` and the episode store are different things.** `cache.py`
-  holds regenerable scratch — narration text and per-chunk audio — that need
-  not outlive a job. `store.py` holds finished episodes and their metadata, and
-  is the only module that changes when audio moves to Cloud Storage and
-  metadata to Firestore.
+- **`backend/cache/` and `backend/episodes/` are two different directories, and
+  must stay that way.** `cache.py` writes only into `backend/cache/`
+  (`config.CACHE_DIR`): regenerable scratch — narration text, and per-chunk
+  audio under `cache/chunks/<episode key>/` — that need not outlive a job.
+  `store.py` writes only into `backend/episodes/` (`config.STORE_DIR`): finished
+  episode MP3s and their `.json` metadata records, which are the only copy of
+  work already paid for. `store.py` is the only module that changes when audio
+  moves to Cloud Storage and metadata to Firestore. Until the quality review of
+  2026-08-07 this split existed in the module names only — both wrote into
+  `backend/cache/`, so "delete the cache to reclaim space" would have silently
+  destroyed the library, and `store.list_meta()` globbed a directory `cache.py`
+  was writing into as well. `STORE_DIR` must never equal `CACHE_DIR` nor sit
+  inside it. Key shaping and atomic writing are shared through `backend/disk.py`
+  so that neither half has to import the other.
 - **Fidelity over brevity, but accept drift for v1.** The content agent is
   instructed not to summarize. The model will still compress long articles.
   Rather than a more expensive two-pass extract-then-rewrite, v1 makes a

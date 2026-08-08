@@ -43,10 +43,20 @@ gcloud auth application-default login
 Roughly €0.08 per five-minute article — a few cents for the text step, about
 $0.90 per hour of synthesized audio. Nothing is charged when idle.
 
-## Cache
+## Where files are stored
 
-Finished work is stored in `backend/cache/`, keyed by URL (text) and by
-URL + voice (audio). To clear it, delete the folder.
+Two directories, on purpose:
+
+- `backend/episodes/` — finished episodes: one `.mp3` per episode plus a `.json`
+  metadata record, keyed by URL + voice + language. **This is the only copy of
+  work you have paid for.** Deleting it means paying again.
+- `backend/cache/` — scratch that only saves money: the narration text (keyed by
+  URL + language) and the per-chunk audio of jobs in flight, under
+  `cache/chunks/<episode key>/`. Safe to delete at any time; a rerun just
+  regenerates it, at the cost of the API calls.
+
+So: to reclaim space without losing anything, delete `backend/cache/`. To clear
+the library, delete `backend/episodes/`. Both are gitignored.
 
 ## How it works
 
@@ -58,6 +68,9 @@ URL + voice (audio). To clear it, delete the folder.
    `gemini-2.5-flash-tts`. Chunks are synthesized concurrently, four at a
    time, and reassembled in their original order.
 4. The WAV chunks are concatenated with the standard-library `wave` module.
+5. `ffmpeg` encodes the assembled episode to 64 kbps mono MP3 (45 MB → 8.0 MB
+   for 16 minutes), which is what lands in `backend/episodes/` and what the
+   browser plays.
 
 If the URL cannot be retrieved, the job aborts before the speech step. This
 matters more than it looks: on a failed retrieval the model will happily

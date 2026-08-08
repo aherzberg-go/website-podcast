@@ -215,3 +215,70 @@ The defects worth remembering:
 
 Suite: **155 passed in 1.3 s**, up from 68. Still no network, and no new Python
 dependency.
+
+### What the quality review changed (2026-08-07)
+
+A read-only quality pass over the Phase 1 code, applied in three batches. No
+behaviour changed — everything below is a refactor or a comment — but two of the
+findings were latent bugs waiting for a plausible action.
+
+- **The cache and the store were the same directory.** Every document said they
+  were separate concerns, and the modules were separate, but `store._directory()`
+  returned `config.CACHE_DIR` — so a finished `<key>.mp3` and `<key>.json` landed
+  beside `<key>.txt` and `chunks/`. Two consequences, both real: deleting the
+  cache to reclaim space (which the README invited, and which nothing warns
+  against) would have destroyed every paid-for episode, and `store.list_meta()`
+  globbed a directory another module was writing into. Episodes now live in
+  `backend/episodes/` (`config.STORE_DIR`), a sibling of the cache, never inside
+  it. Related: key shaping and atomic writing moved out of `cache.py` into a new
+  `backend/disk.py`, because `store.py` — the durable half — was importing the
+  scratch half to build an episode key, and `main.py` was reaching into the
+  scratch module to validate a *store* key. The cache/store boundary is the seam
+  a later move to Cloud Storage plus Firestore runs along, and dependencies
+  crossing it backwards are what makes such a move painful.
+- **Four writers, two of them atomic.** The adversarial review fixed atomicity
+  where it had been demonstrated — the episode MP3 and the per-chunk audio — and
+  left the other two writers alone. But `write_text` (the narration) and
+  `save_meta` (the metadata record) are read by exactly the same
+  does-this-file-exist gates: a later run short-circuits on `read_text` finding
+  *anything*, and the completeness gate short-circuits on `load_meta` returning a
+  record at all. A truncated narration would therefore be spoken as if it were
+  the whole article, and a half-written JSON file would be a permanently broken
+  episode. All four writes now go through `disk.write_bytes_atomic`. The
+  asymmetry is worth remembering as a pattern: a fix applied only where a bug was
+  *reproduced* leaves the identical bug wherever it was not.
+- **A dead parameter that could only ever cause a bug.** `tts_agent` carried a
+  `language_code` argument on two functions, defaulting to `config.LANGUAGE_CODE`
+  and passed `config.LANGUAGE_CODE` by its only caller — so it did nothing, while
+  advertising that a caller may choose. Meanwhile the chunk cache key is built
+  from a *different* value, the short `language` ("de") that arrives from the API,
+  and the request from the long one ("de-DE"). Nothing forced the two to agree.
+  A caller who took the parameter at face value could have cached English audio
+  under a German key, permanently and invisibly. The parameter is gone, and the
+  comment that replaces it says what Phase 3 has to do when language becomes a
+  real choice: map short to long in exactly *one* place and derive both the key
+  and the request from it.
+- **Two cheap memory wins, measured on a real 16-minute episode.** Peak
+  Python-side RSS for one episode went from **279.7 MB to about 222 MB**. Both
+  fixes are one-liners. First, `encode.peaks` called `array.frombytes` on the
+  whole assembled WAV — a full second copy, 46 MB, made in order to read 0.14% of
+  it. A `memoryview(raw).cast("h")` reinterprets the same bytes instead of
+  copying them: 161 MB down to 115 MB across that step, output byte-identical.
+  Second, the per-chunk blobs are now measured and dropped *before* `ffmpeg`
+  runs rather than after. They are another whole copy of the episode (46 MB), and
+  nothing needs them once their durations are recorded, so holding them across
+  the encode doubled live memory at the one moment a second process is also
+  running: 92 MB down to 46 MB there. That second one does not move the peak,
+  which is set earlier and higher inside `concat_wav` — see the deferred
+  streaming-encode item in the roadmap's Phase 9 for the rest, which was
+  deliberately not attempted here.
+- **Test consolidation, not test reduction.** Five temp-cache fixtures (two of
+  which had drifted and forgotten `CHUNK_DIR`), four hand-rolled WAV writers and
+  six near-identical fake HTTP responses became one copy each in
+  `tests/conftest.py`, where the cache/store fixture is autouse and repo-wide so
+  no test can reach the real directories whether or not it remembered to ask.
+  Seven tests that duplicated an older test in the same file were removed,
+  keeping the older (in one case strictly stronger) version of each; four new
+  tests cover the store split, the two newly atomic writers and
+  `store.is_complete`. Suite: **152 passed**, net three fewer than 155. Nothing
+  was weakened or deleted to make a change pass.
