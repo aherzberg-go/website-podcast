@@ -90,6 +90,18 @@ SVG. German number formatting via `toLocaleString('de-DE')`.
 
 **Ships:** the redesign, replacing today's unstyled page.
 
+**Detailed plan:** `2026-08-08-phase-2-frontend-aufnehmen.md`
+
+**Revised after the design was regenerated on 2026-08-08.** The handoff now ships
+`app/app.css` — a production layout layer with every class and the whole 720px
+breakpoint already written — so the inline-style extraction that made this phase
+risky is gone. It also adds the states that were missing: done, error (three
+cases), empty, no-chapters, a cost-gate dialog, and an explicit rule for a
+control that ships before its backend. Two corrections fell out of planning
+against it: "frontend only, backend untouched" does not hold (the running card
+needs half a dozen fields `/status` does not report), and `app.css` diverges from
+the canvas in five small places, listed in the detailed plan.
+
 ### Phase 3 — Content step: language, title, chapters
 *Backend + two segmented controls. The one phase that needs live API calls.*
 
