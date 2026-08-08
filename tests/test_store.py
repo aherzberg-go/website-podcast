@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from backend import store
+from backend import config, store
 
 
 def an_episode(**overrides) -> store.Episode:
@@ -34,9 +34,33 @@ def test_audio_key_separates_voice_and_language():
 
 
 def test_audio_key_is_a_valid_path_segment():
+    from backend import disk
+
+    assert disk.is_valid_key(store.audio_key("https://example.com/a", "Iapetus", "de"))
+
+
+def test_episodes_are_kept_out_of_the_scratch_cache_directory():
+    # The whole point of the cache/store split, asserted rather than merely
+    # documented. When both modules wrote to one directory, <key>.mp3 and
+    # <key>.json landed beside cache.py's <key>.txt and chunks/, and
+    # list_meta() globbed a directory two modules wrote into. That split is the
+    # seam a later move to Cloud Storage plus Firestore runs along — collapsing
+    # the paths again would be invisible without this test.
     from backend import cache
 
-    assert cache.is_valid_key(store.audio_key("https://example.com/a", "Iapetus", "de"))
+    key = "0123456789abcdef"
+    text_key = cache.text_key("https://example.com/a", "de")
+    cache.write_text(text_key, "Erzähltext")
+    store.save_audio(key, b"fake mp3 bytes")
+    store.save_meta(an_episode())
+
+    assert config.STORE_DIR != config.CACHE_DIR
+    assert store.audio_path(key).parent == config.STORE_DIR
+    assert store.meta_path(key).parent == config.STORE_DIR
+    # Non-recursive on purpose: the complaint is episodes landing *beside* the
+    # scratch, in the same directory. The cache holds the narration and nothing
+    # else — no .mp3, no .json.
+    assert sorted(p.name for p in config.CACHE_DIR.glob("*")) == [f"{text_key}.txt"]
 
 
 def test_audio_is_stored_as_mp3():
@@ -156,6 +180,35 @@ def test_an_interrupted_audio_write_leaves_no_truncated_episode(monkeypatch):
     # the wrong reason. Neither exists() nor glob() is patched.
     assert not store.has_audio("0123456789abcdef")
     assert list(store.audio_path("0123456789abcdef").parent.glob("*.tmp")) == []
+
+
+def test_an_interrupted_metadata_write_leaves_no_truncated_record(monkeypatch):
+    # The completeness gate short-circuits on load_meta returning a record at
+    # all, so a JSON file truncated mid-write would make the episode count as
+    # finished while carrying whatever fields happened to land.
+    from pathlib import Path
+
+    real_write_bytes = Path.write_bytes
+
+    def dying_write_bytes(self, data):
+        real_write_bytes(self, data[: len(data) // 3])
+        raise KeyboardInterrupt("instance shut down mid-write")
+
+    monkeypatch.setattr(Path, "write_bytes", dying_write_bytes)
+    with pytest.raises(KeyboardInterrupt):
+        store.save_meta(an_episode())
+
+    # No monkeypatch.undo(), for the same reason as the audio test above.
+    #
+    # The exists() assertion is the one that has teeth. load_meta already
+    # returns None for a truncated file — its JSON decode guard catches that —
+    # so asserting only `load_meta(...) is None` passes with a plain
+    # write_bytes too, and proves nothing about atomicity. What atomicity buys
+    # is that the final name never appears at all: no stray record for
+    # list_meta() to glob and warn about on every future listing.
+    assert not store.meta_path("0123456789abcdef").exists()
+    assert store.load_meta("0123456789abcdef") is None
+    assert list(store.meta_path("0123456789abcdef").parent.glob("*.tmp")) == []
 
 
 def test_delete_removes_both_audio_and_metadata():

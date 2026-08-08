@@ -148,10 +148,9 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         job.text = text
 
         audio_id = store.audio_key(url, voice, language)
-        # Both halves have to be there, not just the audio. An MP3 whose
-        # metadata write never landed is an episode the library cannot see, and
-        # short-circuiting on the file alone means nothing would ever repair it.
-        if not (store.has_audio(audio_id) and store.load_meta(audio_id) is not None):
+        # is_complete, not has_audio: a stored episode is both halves, and what
+        # counts as complete is the store's business. See store.is_complete.
+        if not store.is_complete(audio_id):
             chunks = audio.chunk_text(text)
             logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), voice)
 

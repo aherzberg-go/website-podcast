@@ -51,11 +51,26 @@ STYLE_PROMPT = (
     "Natürliches Tempo, warm, nicht werblich."
 )
 
+# Regenerable scratch only: narration text and per-chunk audio. Everything
+# under here may be deleted at any time to reclaim space, and on Cloud Run it
+# vanishes with the instance.
 CACHE_DIR = Path(__file__).parent / "cache"
 
 # Per-chunk audio, kept only so that an interrupted job resumes instead of
 # paying twice. Regenerable and disposable, unlike anything in store.py.
 CHUNK_DIR = CACHE_DIR / "chunks"
+
+# Finished episodes: the MP3s and their metadata records.
+#
+# This must never equal CACHE_DIR, nor sit inside it. These files are the only
+# copy of work already paid for, while CACHE_DIR is scratch anyone may wipe —
+# so "delete the cache" would silently destroy the library. When the two were
+# one directory, <key>.mp3 and <key>.json also landed beside <key>.txt and
+# chunks/, which meant store.list_meta() globbed a directory that cache.py was
+# writing into as well. The split is the seam a later move to Cloud Storage
+# (audio) plus Firestore (metadata) runs along; collapse the paths and the seam
+# is gone.
+STORE_DIR = Path(__file__).parent / "episodes"
 
 _client = None
 

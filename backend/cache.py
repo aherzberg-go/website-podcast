@@ -5,36 +5,25 @@ synthesized chunk. Both can be recomputed by spending money again, and neither
 has to outlive the job that produced it — on Cloud Run this directory is
 ephemeral, which is exactly right.
 
-Finished episodes are not here. They are in store.py, which is the module that
-later moves to Cloud Storage and Firestore.
+Finished episodes are not here, and not under this directory either: they are
+in store.py, under config.STORE_DIR, which is the module that later moves to
+Cloud Storage and Firestore.
 
-No expiry, no management UI — deleting the folder is enough.
+No expiry, no management UI — deleting config.CACHE_DIR is enough, and because
+it holds nothing but scratch, deleting it costs only the money to recompute.
 """
 
 import contextlib
-import hashlib
-import os
-import re
 import shutil
-import uuid
 from pathlib import Path
 
-from backend import config
-
-_KEY_PATTERN = re.compile(r"^[0-9a-f]{16}$")
-
-
-def digest(value: str) -> str:
-    """The one key-shaping function. Public because store.py builds keys too,
-    and both must produce the same 16-hex-character shape is_valid_key accepts.
-    """
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+from backend import config, disk
 
 
 def text_key(url: str, language: str) -> str:
     """Key for a narration. Language is part of it: the German and English
     narrations of one article are different texts."""
-    return digest(f"{url}|{language}")
+    return disk.digest(f"{url}|{language}")
 
 
 def chunk_key(text: str, voice: str, language: str) -> str:
@@ -44,40 +33,7 @@ def chunk_key(text: str, voice: str, language: str) -> str:
     the text slightly differently, every chunk whose text is unchanged still
     hits — which is the whole reason this cache exists.
     """
-    return digest(f"{text}|{voice}|{language}")
-
-
-def is_valid_key(key: str) -> bool:
-    """Reject anything that is not one of our own keys.
-
-    Keys arrive from the browser as URL path segments, so this is what stops
-    `../../etc/passwd` from becoming a file read.
-    """
-    return bool(_KEY_PATTERN.match(key))
-
-
-def write_bytes_atomic(path: Path, data: bytes) -> None:
-    """Write `data` to `path` so that no reader can ever see a partial file.
-
-    A plain write truncates the target first, so a process killed partway
-    through leaves a short file under the *final* name — and nothing
-    downstream can tell that apart from a complete one. Writing to a
-    temporary name and renaming means a kill leaves either the old state or
-    the whole new file: `os.replace` is atomic within a filesystem.
-
-    The temporary name is unique per write because two threads can legitimately
-    write the same key at once (chunk keys are content-addressed, so a repeated
-    paragraph maps to one key). Sharing a temporary name would let one writer
-    rename another's half-written file into place — the very bug this prevents.
-
-    Public because store.py needs the same guarantee for episode MP3s.
-    """
-    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_bytes(data)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)  # no-op once the rename succeeded
+    return disk.digest(f"{text}|{voice}|{language}")
 
 
 def _directory() -> Path:
@@ -100,7 +56,10 @@ def read_text(key: str) -> str | None:
 
 
 def write_text(key: str, text: str) -> None:
-    text_path(key).write_text(text, encoding="utf-8")
+    """Store the narration. Atomic, like every other write in the app: a later
+    run short-circuits on read_text finding *anything* here, so a truncated
+    narration would be spoken as if it were the whole article."""
+    disk.write_text_atomic(text_path(key), text)
 
 
 def chunk_path(key: str, scope: str = "") -> Path:
@@ -134,7 +93,7 @@ def read_chunk(key: str, scope: str = "") -> bytes | None:
 def write_chunk(key: str, data: bytes, scope: str = "") -> None:
     """Store one chunk. Atomic, so an interrupted write leaves no half chunk
     that the next run would mistake for finished audio."""
-    write_bytes_atomic(chunk_path(key, scope), data)
+    disk.write_bytes_atomic(chunk_path(key, scope), data)
 
 
 def clear_chunks(scope: str = "") -> None:

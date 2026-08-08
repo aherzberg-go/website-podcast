@@ -2,13 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from backend import cache, config
+from backend import cache, config, disk
 
 
 def test_text_key_is_sixteen_hex_characters():
     key = cache.text_key("https://example.com/a", "de")
     assert len(key) == 16
-    assert cache.is_valid_key(key)
+    assert disk.is_valid_key(key)
 
 
 def test_text_key_is_stable():
@@ -44,7 +44,7 @@ def test_chunk_key_is_content_addressed():
     first = cache.chunk_key("Ein Satz.", "Iapetus", "de")
     again = cache.chunk_key("Ein Satz.", "Iapetus", "de")
     assert first == again
-    assert cache.is_valid_key(first)
+    assert disk.is_valid_key(first)
 
 
 def test_chunk_key_separates_voices_and_languages():
@@ -95,6 +95,30 @@ def test_an_interrupted_chunk_write_leaves_no_half_chunk(monkeypatch):
     assert list(cache.chunk_path(key).parent.glob("*.tmp")) == []
 
 
+def test_an_interrupted_text_write_leaves_no_truncated_narration(monkeypatch):
+    # read_text short-circuits the whole of Step A on finding *anything* under
+    # this name, so a narration truncated mid-write would be synthesized and
+    # served as though it were the complete article — and never repaired.
+    key = cache.text_key("https://example.com/a", "de")
+    real_write_bytes = Path.write_bytes
+
+    def dying_write_bytes(self, data):
+        real_write_bytes(self, data[: len(data) // 3])
+        raise KeyboardInterrupt("instance shut down mid-write")
+
+    monkeypatch.setattr(Path, "write_bytes", dying_write_bytes)
+    with pytest.raises(KeyboardInterrupt):
+        cache.write_text(key, "Ein sehr langer Absatz. " * 200)
+
+    # No monkeypatch.undo(), for the same reason as the chunk test above.
+    # read_text has no emptiness guard of its own — unlike read_chunk — so the
+    # only thing standing between an interrupted write and a half narration is
+    # that the final name never appears.
+    assert not cache.text_path(key).exists()
+    assert cache.read_text(key) is None
+    assert list(cache.text_path(key).parent.glob("*.tmp")) == []
+
+
 def test_one_episodes_scratch_is_cleared_without_touching_anothers():
     # Two jobs can run at once — two browser tabs is enough. One finishing must
     # not delete chunks the other has already paid for.
@@ -133,8 +157,8 @@ def test_clear_chunks_on_a_fresh_machine_does_not_raise():
 
 
 def test_invalid_keys_are_rejected():
-    assert not cache.is_valid_key("../../etc/passwd")
-    assert not cache.is_valid_key("")
-    assert not cache.is_valid_key("XYZ")
-    assert not cache.is_valid_key("0" * 15)
-    assert not cache.is_valid_key("0" * 17)
+    assert not disk.is_valid_key("../../etc/passwd")
+    assert not disk.is_valid_key("")
+    assert not disk.is_valid_key("XYZ")
+    assert not disk.is_valid_key("0" * 15)
+    assert not disk.is_valid_key("0" * 17)

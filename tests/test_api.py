@@ -85,14 +85,15 @@ def test_an_invalid_audio_id_is_refused_by_the_guard_itself(client, bad_id):
     assert client.get(f"/audio/{bad_id}").status_code == 400
 
 
-def test_a_file_outside_the_cache_directory_is_never_served(client, tmp_path, monkeypatch):
+def test_a_file_outside_the_episode_store_is_never_served(client, tmp_path, monkeypatch):
     from backend import config
 
-    # Deliberately narrower than conftest's fixture, which points CACHE_DIR at
-    # tmp_path itself. The secret has to sit *outside* the cache directory for
-    # `../secret` to be a real escape; with CACHE_DIR == tmp_path the traversal
+    # STORE_DIR, not CACHE_DIR: episodes are what /audio serves, and the two are
+    # different directories now. Set here as well as in conftest on purpose —
+    # the secret has to sit *outside* the served directory for `../secret` to be
+    # a real escape, and if STORE_DIR were ever tmp_path itself the traversal
     # would land above tmp_path, find nothing, and pass for the wrong reason.
-    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(config, "STORE_DIR", tmp_path / "episodes")
     secret = tmp_path / "secret.mp3"
     secret.write_bytes(b"not yours")
 

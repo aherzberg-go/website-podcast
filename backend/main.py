@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from backend import cache, config, jobs, store
+from backend import config, disk, jobs, store
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -60,14 +60,15 @@ def status(job_id: str) -> dict:
 
 @app.get("/audio/{audio_id}")
 def audio_file(audio_id: str) -> FileResponse:
-    if not cache.is_valid_key(audio_id):
+    # disk, not cache: the key being validated is a store key, and key shaping
+    # belongs to neither half of the storage split.
+    if not disk.is_valid_key(audio_id):
         raise HTTPException(status_code=400, detail="Invalid audio id")
-    path = store.audio_path(audio_id)
-    if not path.exists():
+    if not store.has_audio(audio_id):
         raise HTTPException(status_code=404, detail="Unknown audio id")
     # Starlette's FileResponse answers Range requests with 206, which is what
     # lets the player seek without downloading the whole episode first.
-    return FileResponse(path, media_type="audio/mpeg")
+    return FileResponse(store.audio_path(audio_id), media_type=store.AUDIO_MEDIA_TYPE)
 
 
 @app.get("/")

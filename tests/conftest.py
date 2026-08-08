@@ -22,14 +22,21 @@ def temporary_cache(tmp_path, monkeypatch):
     Autouse and repo-wide: no test can reach the real cache directory, whether
     or not it remembered to ask.
 
-    Both settings, always. CHUNK_DIR is not derived from CACHE_DIR at call time
-    — config computes it once at import — so patching CACHE_DIR alone leaves
-    per-chunk audio landing in the real backend/cache/chunks, where tests start
-    seeing each other's audio. That is exactly the drift two of the fixtures
-    this replaces had.
+    All three settings, always. Neither CHUNK_DIR nor STORE_DIR is derived from
+    CACHE_DIR at call time — config computes them once at import — so patching
+    CACHE_DIR alone leaves per-chunk audio and finished episodes landing in the
+    real backend/ directories, where tests start seeing each other's files. That
+    is exactly the drift two of the fixtures this replaces had.
+
+    Cache and store get sibling subdirectories rather than one of them being
+    tmp_path itself, because that is the production layout: backend/cache/ and
+    backend/episodes/ are siblings, and the store is emphatically not inside the
+    cache. Pointing both at one path would hide exactly the bug this arrangement
+    exists to prevent.
     """
-    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(config, "CHUNK_DIR", tmp_path / "chunks")
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(config, "CHUNK_DIR", tmp_path / "cache" / "chunks")
+    monkeypatch.setattr(config, "STORE_DIR", tmp_path / "episodes")
     return tmp_path
 
 

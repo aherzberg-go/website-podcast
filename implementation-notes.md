@@ -191,7 +191,7 @@ The defects worth remembering:
   under the final name* — and `has_audio()`/`read_chunk()` tested only for
   existence. Demonstrated: a chunk truncated to 40% was consumed as complete,
   `chunk_seconds` summed to 60.00 s while the audio was 42.00 s. Now
-  `cache.write_bytes_atomic` writes to a per-write unique temporary name and
+  `disk.write_bytes_atomic` writes to a per-write unique temporary name and
   `os.replace`s it. Unique, not shared: chunk keys are content-addressed, so a
   repeated paragraph gives two concurrent writers one key, and a shared temp
   name would let one rename another's half-written file into place.

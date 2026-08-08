@@ -7,7 +7,10 @@ the audio becomes a bucket object, the metadata a Firestore document (which
 caps at 1 MiB, so it could never have held the audio anyway), and nothing above
 this module changes.
 
-Everything here survives. Regenerable scratch belongs in cache.py.
+Everything here survives, and it lives in its own directory — config.STORE_DIR,
+never config.CACHE_DIR. Regenerable scratch belongs in cache.py, under a path
+anyone may delete. Key shaping and safe writing are shared with that module via
+disk.py, so neither half imports the other.
 """
 
 import json
@@ -15,7 +18,7 @@ import logging
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from backend import cache, config
+from backend import config, disk
 
 logger = logging.getLogger(__name__)
 
@@ -52,16 +55,25 @@ _FIELD_NAMES = {f.name for f in fields(Episode)}
 
 def audio_key(url: str, voice: str, language: str) -> str:
     """Key for a finished episode. Voice and language both change the audio."""
-    return cache.digest(f"{url}|{voice}|{language}")
+    return disk.digest(f"{url}|{voice}|{language}")
 
 
 def _directory() -> Path:
-    config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    return config.CACHE_DIR
+    """The episode directory — STORE_DIR, never CACHE_DIR. See config.STORE_DIR
+    for why the two must stay different paths."""
+    config.STORE_DIR.mkdir(parents=True, exist_ok=True)
+    return config.STORE_DIR
+
+
+# The stored format, in one place. These two describe the same bytes, so they
+# are adjacent on purpose: change the suffix without the media type and the API
+# serves MP3 labelled as something else, or vice versa.
+_AUDIO_SUFFIX = ".mp3"
+AUDIO_MEDIA_TYPE = "audio/mpeg"
 
 
 def audio_path(key: str) -> Path:
-    return _directory() / f"{key}.mp3"
+    return _directory() / f"{key}{_AUDIO_SUFFIX}"
 
 
 def meta_path(key: str) -> Path:
@@ -69,7 +81,21 @@ def meta_path(key: str) -> Path:
 
 
 def has_audio(key: str) -> bool:
+    """Whether the audio alone is present. Stays public and separate from
+    is_complete because blob existence is the primitive that survives the move
+    to Cloud Storage, where it becomes a bucket lookup."""
     return audio_path(key).exists()
+
+
+def is_complete(key: str) -> bool:
+    """Whether this episode is wholly stored — both halves, not just the audio.
+
+    An MP3 whose metadata write never landed is an episode the library cannot
+    see, and a caller that short-circuits on the audio alone means nothing
+    would ever repair it. Knowing that an episode is two files is this module's
+    business, not its callers': delete() already treats them as a pair.
+    """
+    return has_audio(key) and load_meta(key) is not None
 
 
 def save_audio(key: str, data: bytes) -> None:
@@ -80,12 +106,20 @@ def save_audio(key: str, data: bytes) -> None:
     a truncated episode that is served forever and never repaired. Renaming a
     complete temporary file into place makes that state unreachable.
     """
-    cache.write_bytes_atomic(audio_path(key), data)
+    disk.write_bytes_atomic(audio_path(key), data)
 
 
 def save_meta(episode: Episode) -> None:
-    meta_path(episode.key).write_text(
-        json.dumps(asdict(episode), ensure_ascii=False, indent=1), encoding="utf-8"
+    """Store the metadata record atomically.
+
+    Same reason as save_audio: the completeness gate short-circuits on
+    load_meta returning a record at all, so a half-written JSON file under the
+    final name would be a permanently broken episode. load_meta's decode guard
+    stays as well — it also catches corruption this module never caused.
+    """
+    disk.write_text_atomic(
+        meta_path(episode.key),
+        json.dumps(asdict(episode), ensure_ascii=False, indent=1),
     )
 
 
