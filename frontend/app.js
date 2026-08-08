@@ -309,10 +309,162 @@ function renderJob(job) {
   slot.replaceChildren(renderRunning(job));
 }
 
-/* ---------- done and error (placeholders — replaced in the next commit) --- */
+/* ---------- done -------------------------------------------------------- */
 
-function renderDone(job) { return el('div', 'card job is-done', 'Fertig'); }
-function renderError(job) { return el('div', 'card job is-error', job.error || 'Fehler'); }
+// A stable decorative shape: real peaks are in the episode record and belong
+// to Phase 5's player. Seeded from the audio id so it does not jitter as the
+// card re-renders.
+function decorativeWave(seed, count = 32) {
+  const wave = el('div', 'wf');
+  wave.setAttribute('aria-hidden', 'true');
+  let h = 0;
+  for (let i = 0; i < seed.length; i += 1) h = (h * 31 + seed.charCodeAt(i)) | 0;
+  for (let i = 0; i < count; i += 1) {
+    h = (h * 1103515245 + 12345) & 0x7fffffff;
+    const pill = el('i');
+    pill.style.height = `${10 + (h % 25)}px`;
+    wave.append(pill);
+  }
+  return wave;
+}
+
+function clearJob() {
+  $('#job-slot').replaceChildren();
+  $('#article').hidden = true;
+  announce('');
+}
+
+function renderDone(job) {
+  const card = el('div', 'card job is-done');
+
+  const head = el('div', 'job-head');
+  head.append(el('span', 'tag tag-accent-2', 'Fertig'));
+  head.append(el('span', null, job.chunks_total
+    ? `${job.chunks_total} von ${job.chunks_total} Chunks synthetisiert`
+    : 'Folge liegt bereit'));
+  head.append(el('span', 'job-meta',
+    `in ${duration(job.elapsed)} · ${euro(job.cost_eur)}`));
+  card.append(head);
+
+  card.append(bar(1));
+  card.append(decorativeWave(job.audio_id || 'x'));
+
+  const actions = el('div', 'row');
+  const listen = el('button', 'btn btn-primary', 'Anhören');
+  listen.addEventListener('click', () => {
+    audio.src = `/audio/${job.audio_id}`;
+    audio.controls = true;
+    audio.style.width = '100%';
+    card.append(audio);          // Phase 5 replaces this with the real player.
+    audio.play().catch(() => {}); // a blocked autoplay is not an error here
+  });
+  actions.append(listen);
+
+  // "MP3 laden", not the canvas's "WAV laden": /audio serves audio/mpeg since
+  // the encode step landed, and a button may not name a format it does not
+  // hand you.
+  const download = el('a', 'btn btn-secondary', 'MP3 laden');
+  download.href = `/audio/${job.audio_id}`;
+  download.setAttribute('download', `${job.title || 'folge'}.mp3`);
+  actions.append(download);
+
+  const fresh = el('button', 'btn btn-ghost', 'Neue URL');
+  fresh.addEventListener('click', () => {
+    $('#url').value = '';
+    $('#url').classList.remove('is-error');
+    clearJob();
+    $('#url').focus();
+  });
+  actions.append(fresh);
+
+  actions.append(el('span', 'job-meta', 'In der Bibliothek gespeichert'));
+  card.append(actions);
+
+  announce('Fertig. Die Folge kann abgespielt werden.');
+  return card;
+}
+
+/* ---------- error ------------------------------------------------------- */
+
+// One card, three variants keyed on error_kind — never on the English message
+// text. The recovery actions differ per kind; see canvas 3b.
+const ERRORS = {
+  retrieval: {
+    tag: 'Abruf fehlgeschlagen',
+    hint: 'Die Seite lässt den Abruf nicht zu. Es wird kein Ersatztext erzeugt — '
+        + 'lieber keine Folge als eine erfundene.',
+    dismiss: 'Andere URL',
+  },
+  auth: { tag: 'Anmeldung abgelaufen', hint: '', copy: true, dismiss: '' },
+  synthesis: {
+    tag: 'Synthese fehlgeschlagen',
+    hint: 'Fertige Chunks bleiben im Cache. Ein neuer Lauf überspringt sie.',
+    dismiss: 'Verwerfen',
+  },
+};
+
+function renderError(job) {
+  const kind = ERRORS[job.error_kind] ? job.error_kind : 'synthesis';
+  const spec = ERRORS[kind];
+  const resuming = kind === 'synthesis' && job.chunks_done > 0;
+  const card = el('div', 'card job is-error');
+
+  const head = el('div', 'job-head');
+  head.append(el('span', 'tag tag-error', spec.tag));
+  if (kind === 'retrieval') {
+    head.append(el('span', 'job-meta',
+      `nach ${duration(job.elapsed)} abgebrochen · keine Kosten`));
+  } else if (resuming) {
+    head.append(el('span', 'job-meta',
+      `bei Chunk ${job.chunks_done + 1} von ${job.chunks_total} · `
+      + `${euro(job.cost_eur)} bereits verbraucht`));
+  }
+  card.append(head);
+
+  // Verbatim from backend/errors.py, in English. Do not translate.
+  card.append(el('p', null, job.error || 'Something went wrong.'));
+  if (spec.hint) card.append(el('p', 'job-hint', spec.hint));
+
+  const actions = el('div', 'row');
+  if (spec.copy) {
+    const copy = el('button', 'btn btn-secondary', 'Befehl kopieren');
+    copy.addEventListener('click', async () => {
+      const command = (job.error.match(/gcloud .*/) || [''])[0];
+      try {
+        await navigator.clipboard.writeText(command);
+        copy.textContent = 'Kopiert';
+      } catch { copy.textContent = command; }
+    });
+    actions.append(copy);
+  }
+
+  // Resuming really is what a re-run does — the chunk cache skips everything
+  // already paid for — so the canvas's wording is honest, and it is the
+  // primary action only when there is progress to preserve.
+  const retry = el('button',
+    resuming ? 'btn btn-primary' : `btn btn-${spec.copy ? 'ghost' : 'secondary'}`,
+    resuming ? `Ab Chunk ${job.chunks_done + 1} fortsetzen` : 'Erneut versuchen');
+  retry.addEventListener('click', start);
+  actions.append(retry);
+
+  if (spec.dismiss) {
+    const other = el('button', 'btn btn-ghost', spec.dismiss);
+    other.addEventListener('click', () => {
+      if (kind === 'retrieval') {
+        $('#url').value = '';
+        $('#url').classList.remove('is-error');
+        $('#url').focus();
+      }
+      clearJob();
+    });
+    actions.append(other);
+  }
+
+  card.append(actions);
+  $('#url').classList.add('is-error');
+  announce(`${spec.tag}. ${job.error || ''}`);
+  return card;
+}
 
 /* ---------- wire-up ------------------------------------------------------ */
 

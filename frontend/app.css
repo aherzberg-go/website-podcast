@@ -133,6 +133,10 @@
 
 .job.is-done { background: var(--color-accent-2-100); }
 .job.is-done .bar { background: var(--color-accent-2-500); }
+/* app.css recoloured the track but not the fill, which sits on top of it at
+   100% width — so the done card's bar came out accent orange. The canvas
+   (3a) draws it solid accent-2. */
+.job.is-done .bar > i { background: var(--color-accent-2-500); }
 .job.is-done .wf > i { background: var(--color-accent-2-500); }
 /* The canvas draws the done card's waveform shorter than the player's. */
 .job.is-done .wf { height: 34px; }
