@@ -41,11 +41,6 @@ def _directory() -> Path:
     return config.CACHE_DIR
 
 
-def _chunk_directory() -> Path:
-    config.CHUNK_DIR.mkdir(parents=True, exist_ok=True)
-    return config.CHUNK_DIR
-
-
 def text_path(key: str) -> Path:
     return _directory() / f"{key}.txt"
 
@@ -63,17 +58,17 @@ def write_text(key: str, text: str) -> None:
 
 
 def chunk_path(key: str, scope: str = "") -> Path:
-    """Where one chunk lives.
+    """Where one chunk lives. Pure: asking creates nothing.
 
     `scope` is the owning episode's key, so each job's scratch sits in its own
     subdirectory. Two jobs can run at once (two browser tabs is enough), and
     one finishing must not be able to delete chunks the other has already paid
     for. Resumability is unaffected: the same URL, voice and language produce
     the same scope, so a re-run still finds its own chunks.
+
+    An empty scope needs no special case: Path("/a/b") / "" is Path("/a/b").
     """
-    directory = _chunk_directory() / scope if scope else _chunk_directory()
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory / f"{key}.pcm"
+    return config.CHUNK_DIR / scope / f"{key}.pcm"
 
 
 def read_chunk(key: str, scope: str = "") -> bytes | None:
@@ -92,8 +87,15 @@ def read_chunk(key: str, scope: str = "") -> bytes | None:
 
 def write_chunk(key: str, data: bytes, scope: str = "") -> None:
     """Store one chunk. Atomic, so an interrupted write leaves no half chunk
-    that the next run would mistake for finished audio."""
-    disk.write_bytes_atomic(chunk_path(key, scope), data)
+    that the next run would mistake for finished audio.
+
+    Writing is the only operation that needs the directory to exist, so it is
+    the only one that creates it. Reading a miss used to create chunks/<scope>/
+    as a side effect of computing the path.
+    """
+    path = chunk_path(key, scope)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    disk.write_bytes_atomic(path, data)
 
 
 def clear_chunks(scope: str = "") -> None:
@@ -104,7 +106,7 @@ def clear_chunks(scope: str = "") -> None:
     names its own scope so a finishing job cannot touch a running one.
     """
     if scope:
-        shutil.rmtree(_chunk_directory() / scope, ignore_errors=True)
+        shutil.rmtree(config.CHUNK_DIR / scope, ignore_errors=True)
         # Leaves no empty chunks/ behind — but only once no other job needs it,
         # since rmdir on a non-empty directory fails and is ignored.
         with contextlib.suppress(OSError):

@@ -108,33 +108,75 @@ def _narration(url: str, language: str) -> str:
     return text
 
 
-def _episode(
-    key: str,
-    url: str,
-    voice: str,
-    language: str,
-    text: str,
-    wav: bytes,
-    mp3: bytes,
-    chunk_seconds: list[float],
-) -> store.Episode:
-    duration = encode.duration_seconds(wav)
-    return store.Episode(
-        key=key,
-        url=url,
-        host=_host(url),
-        title=_title_from_url(url),
-        created=datetime.date.today().isoformat(),
-        voice=voice,
-        language=language,
-        chars=len(text),
-        words=len(text.split()),
-        duration=duration,
-        size_bytes=len(mp3),
-        cost_eur=pricing.actual_total_eur(duration, len(text)),
-        peaks=encode.peaks(wav),
-        chunk_seconds=chunk_seconds,
+def _synthesize_and_store(
+    job: Job, url: str, voice: str, language: str, text: str, audio_id: str
+) -> None:
+    """Step B and everything after it: speak the text, encode it, store it.
+
+    Separate from run() only for shape. run() is then a short sequence of
+    statements, and the progress bookkeeping that belongs to synthesis lives
+    next to the synthesis rather than four indents deep inside a try block.
+    """
+    chunks = audio.chunk_text(text)
+    logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), voice)
+
+    span = 1 - _FETCH_SHARE - _ENCODE_SHARE
+
+    def report(done: int, total: int) -> None:
+        job.stage = STAGES["synthesizing"].format(done=done, total=total)
+        job.progress = _FETCH_SHARE + span * done / total
+
+    job.stage = STAGES["synthesizing"].format(done=0, total=len(chunks))
+    job.progress = _FETCH_SHARE
+    blobs = tts_agent.synthesize_all(
+        chunks, voice, language, on_progress=report, scope=audio_id
     )
+
+    job.stage = STAGES["encoding"]
+    job.progress = 1 - _ENCODE_SHARE
+    wav = audio.concat_wav(blobs)
+    # Measure the chunks and drop them BEFORE encoding, not after. They are a
+    # second copy of the whole episode (46 MB for sixteen minutes) and nothing
+    # needs them once their lengths are recorded, so holding them across the
+    # encode halves live memory at the one moment ffmpeg is also running and
+    # the container is paying for two processes: measured 92 MB -> 46 MB.
+    # This does not move peak RSS, which is set earlier and higher inside
+    # concat_wav; that is the Phase 9 streaming-encode item, not this one.
+    chunk_seconds = [encode.blob_seconds(blob) for blob in blobs]
+    del blobs
+    mp3 = encode.to_mp3(wav)
+
+    # Audio first, then metadata: a record pointing at a file that does not
+    # exist is worse than a file with no record.
+    store.save_audio(audio_id, mp3)
+    try:
+        duration = encode.duration_seconds(wav)
+        store.save_meta(
+            store.Episode(
+                key=audio_id,
+                url=url,
+                host=_host(url),
+                title=_title_from_url(url),
+                created=datetime.date.today().isoformat(),
+                voice=voice,
+                language=language,
+                chars=len(text),
+                words=len(text.split()),
+                duration=duration,
+                size_bytes=len(mp3),
+                cost_eur=pricing.actual_total_eur(duration, len(text)),
+                peaks=encode.peaks(wav),
+                chunk_seconds=chunk_seconds,
+            )
+        )
+    except BaseException:
+        # BaseException on purpose: a shutdown signal is exactly the case worth
+        # cleaning up after. Half an episode must not survive the failure that
+        # produced it. Measuring the episode happens inside this block for the
+        # same reason — it can fail too, and the MP3 is already on disk.
+        store.delete(audio_id)
+        raise
+    cache.clear_chunks(audio_id)
 
 
 def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> None:
@@ -151,49 +193,7 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         # is_complete, not has_audio: a stored episode is both halves, and what
         # counts as complete is the store's business. See store.is_complete.
         if not store.is_complete(audio_id):
-            chunks = audio.chunk_text(text)
-            logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), voice)
-
-            span = 1 - _FETCH_SHARE - _ENCODE_SHARE
-
-            def report(done: int, total: int) -> None:
-                job.stage = STAGES["synthesizing"].format(done=done, total=total)
-                job.progress = _FETCH_SHARE + span * done / total
-
-            job.stage = STAGES["synthesizing"].format(done=0, total=len(chunks))
-            job.progress = _FETCH_SHARE
-            blobs = tts_agent.synthesize_all(
-                chunks, voice, language, on_progress=report, scope=audio_id
-            )
-
-            job.stage = STAGES["encoding"]
-            job.progress = 1 - _ENCODE_SHARE
-            wav = audio.concat_wav(blobs)
-            mp3 = encode.to_mp3(wav)
-
-            # Audio first, then metadata: a record pointing at a file that does
-            # not exist is worse than a file with no record.
-            store.save_audio(audio_id, mp3)
-            try:
-                store.save_meta(
-                    _episode(
-                        audio_id,
-                        url,
-                        voice,
-                        language,
-                        text,
-                        wav,
-                        mp3,
-                        [encode.blob_seconds(blob) for blob in blobs],
-                    )
-                )
-            except BaseException:
-                # BaseException on purpose: a shutdown signal is exactly the
-                # case worth cleaning up after. Half an episode must not
-                # survive the failure that produced it.
-                store.delete(audio_id)
-                raise
-            cache.clear_chunks(audio_id)
+            _synthesize_and_store(job, url, voice, language, text, audio_id)
 
         job.audio_id = audio_id
         job.stage = STAGES["done"]

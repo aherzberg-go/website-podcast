@@ -66,9 +66,23 @@ def test_an_empty_chunk_file_is_a_miss_not_a_finished_chunk():
     # file. Reading it back as b"" would splice silence into the episode where
     # a paragraph belongs, and the job would still report success.
     key = cache.chunk_key("Ein Satz.", "Iapetus", "de")
+    # mkdir by hand: chunk_path is a pure path computation, so nothing exists
+    # until something actually writes.
+    cache.chunk_path(key).parent.mkdir(parents=True, exist_ok=True)
     cache.chunk_path(key).write_bytes(b"")
     assert cache.chunk_path(key).exists()
     assert cache.read_chunk(key) is None
+
+
+def test_asking_where_a_chunk_would_go_creates_nothing():
+    # chunk_path is a path computation, not a filesystem operation. It used to
+    # mkdir, so merely *reading* a cache miss left chunks/<scope>/ behind — and
+    # a job that never wrote a chunk still littered the scratch directory.
+    scope = "a" * 16
+    cache.chunk_path(cache.chunk_key("Ein Satz.", "Iapetus", "de"), scope)
+    assert not config.CHUNK_DIR.exists()
+    assert cache.read_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de"), scope) is None
+    assert not config.CHUNK_DIR.exists()
 
 
 def test_an_interrupted_chunk_write_leaves_no_half_chunk(monkeypatch):

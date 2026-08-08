@@ -38,11 +38,11 @@ def access_token() -> str:
         raise errors.wrap_google_error(exc, errors.AUTH_EXPIRED) from exc
 
 
-def build_request(text: str, voice: str, language_code: str = config.LANGUAGE_CODE) -> dict:
+def build_request(text: str, voice: str) -> dict:
     return {
         "input": {"prompt": config.STYLE_PROMPT, "text": text},
         "voice": {
-            "languageCode": language_code,
+            "languageCode": config.LANGUAGE_CODE,
             "name": voice,
             "modelName": config.TTS_MODEL,
         },
@@ -53,13 +53,11 @@ def build_request(text: str, voice: str, language_code: str = config.LANGUAGE_CO
     }
 
 
-def synthesize_chunk(
-    text: str, voice: str, token: str, language_code: str = config.LANGUAGE_CODE
-) -> bytes:
+def synthesize_chunk(text: str, voice: str, token: str) -> bytes:
     """Synthesize one chunk. Returns LINEAR16 audio bytes."""
     response = requests.post(
         config.TTS_ENDPOINT,
-        json=build_request(text, voice, language_code),
+        json=build_request(text, voice),
         headers={
             "Authorization": f"Bearer {token}",
             "x-goog-user-project": config.PROJECT,
@@ -141,14 +139,18 @@ def synthesize_all(
     completed = 0
 
     def run(text: str) -> bytes:
+        # `language` ("de") shapes the cache key; the request itself is built
+        # from config.LANGUAGE_CODE ("de-DE"). The two must never be allowed to
+        # disagree — a key saying "en" over German audio would be cached
+        # forever. Phase 3, when language becomes a real choice, must map one to
+        # the other in exactly ONE place (e.g. config.LANGUAGES = {"de": "de-DE"})
+        # and derive both the key and the request from it.
         key = cache.chunk_key(text, voice, language)
         cached = cache.read_chunk(key, scope)
         if cached:  # an empty cache entry is a miss, not a finished chunk
             logger.info("Chunk served from cache")
             return cached
-        blob = _with_retries(
-            lambda: synth(text, voice, token, config.LANGUAGE_CODE), sleep
-        )
+        blob = _with_retries(lambda: synth(text, voice, token), sleep)
         cache.write_chunk(key, blob, scope)
         return blob
 

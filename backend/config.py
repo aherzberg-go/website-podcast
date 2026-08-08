@@ -25,6 +25,13 @@ DEFAULT_VOICE = "Iapetus"
 LANGUAGE_CODE = "de-DE"
 SAMPLE_RATE = 24_000
 
+# LINEAR16: two bytes per mono sample. Named because two modules need to agree
+# on it — audio.py writes the WAV header with it, and encode.py divides by it to
+# measure headerless PCM. Those measurements become Phase 3's chapter
+# timestamps, so a divisor that drifted out of step with the header would show
+# up as chapters quietly landing in the wrong place rather than as an error.
+BYTES_PER_SAMPLE = 2
+
 # Stored audio is MP3, not WAV: a 16-minute episode drops from 45 MB to 8.0 MB
 # (measured), which is the difference between a pleasant and a painful download
 # on a phone. Constant bitrate keeps byte-offset seeking linear, so the player

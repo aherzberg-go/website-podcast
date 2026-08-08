@@ -117,7 +117,7 @@ def concat_wav(blobs: list[bytes], sample_rate: int = config.SAMPLE_RATE) -> byt
             writer.setframerate(params.framerate)
         else:
             writer.setnchannels(1)
-            writer.setsampwidth(2)
+            writer.setsampwidth(config.BYTES_PER_SAMPLE)
             writer.setframerate(sample_rate)
         writer.writeframes(b"".join(frames))
     return buffer.getvalue()

@@ -50,7 +50,7 @@ def test_results_keep_their_original_order_despite_arrival_order():
     # reverse of input order. Appending on completion would fail this test.
     total = 6
 
-    def slow_synth(text, voice, token, language=None):
+    def slow_synth(text, voice, token):
         index = int(text.split()[-1])
         time.sleep(0.05 * (total - index))
         return f"audio-{index}".encode()
@@ -65,7 +65,7 @@ def test_concurrency_is_capped_at_four():
     peak = 0
     lock = threading.Lock()
 
-    def counting_synth(text, voice, token, language=None):
+    def counting_synth(text, voice, token):
         nonlocal active, peak
         with lock:
             active += 1
@@ -87,7 +87,7 @@ def test_progress_is_reported_for_every_chunk():
         ["a", "b", "c"],
         "Iapetus",
         on_progress=lambda done, total: seen.append((done, total)),
-        synth=lambda text, voice, token, language=None: b"audio",
+        synth=lambda text, voice, token: b"audio",
     )
     assert sorted(seen) == [(1, 3), (2, 3), (3, 3)]
 
@@ -95,7 +95,7 @@ def test_progress_is_reported_for_every_chunk():
 def test_a_failing_chunk_is_retried():
     attempts = {"count": 0}
 
-    def flaky_synth(text, voice, token, language=None):
+    def flaky_synth(text, voice, token):
         attempts["count"] += 1
         if attempts["count"] == 1:
             raise RuntimeError("connection reset")
@@ -108,7 +108,7 @@ def test_a_failing_chunk_is_retried():
 
 
 def test_failing_twice_aborts_the_whole_job_with_no_partial_audio():
-    def always_failing(text, voice, token, language=None):
+    def always_failing(text, voice, token):
         raise RuntimeError("connection reset")
 
     with pytest.raises(errors.PipelineError) as excinfo:
@@ -121,7 +121,7 @@ def test_failing_twice_aborts_the_whole_job_with_no_partial_audio():
 def test_expired_credentials_are_not_retried_and_say_what_to_run():
     attempts = {"count": 0}
 
-    def unauthorised(text, voice, token, language=None):
+    def unauthorised(text, voice, token):
         attempts["count"] += 1
         raise errors.PipelineError(errors.AUTH_EXPIRED)
 
@@ -158,7 +158,7 @@ def test_a_transient_failure_is_retried_after_a_wait():
     attempts = []
     waits = []
 
-    def flaky(text, voice, token, language=None):
+    def flaky(text, voice, token):
         attempts.append(text)
         if len(attempts) < 3:
             raise errors.TransientError("HTTP 429")
@@ -178,7 +178,7 @@ def test_a_transient_failure_is_retried_after_a_wait():
 def test_backoff_grows_rather_than_hammering():
     waits = []
 
-    def always_busy(text, voice, token, language=None):
+    def always_busy(text, voice, token):
         raise errors.TransientError("HTTP 429")
 
     with pytest.raises(errors.PipelineError) as caught:
@@ -197,7 +197,7 @@ def test_backoff_grows_rather_than_hammering():
 def test_a_synthesized_chunk_is_cached():
     calls = []
 
-    def counting(text, voice, token, language=None):
+    def counting(text, voice, token):
         calls.append(text)
         return b"audio"
 
@@ -209,7 +209,7 @@ def test_a_synthesized_chunk_is_cached():
 def test_a_resumed_job_does_not_pay_for_cached_chunks():
     calls = []
 
-    def counting(text, voice, token, language=None):
+    def counting(text, voice, token):
         calls.append(text)
         return b"fresh"
 
@@ -227,7 +227,7 @@ def test_an_empty_cached_chunk_is_re_synthesized_not_served():
     # still reports success — the "no partial audio" rule, broken silently.
     calls = []
 
-    def counting(text, voice, token, language=None):
+    def counting(text, voice, token):
         calls.append(text)
         return b"frisch"
 
@@ -242,7 +242,7 @@ def test_an_empty_cached_chunk_is_re_synthesized_not_served():
 def test_an_empty_chunk_aborts_rather_than_shortening_the_episode():
     # Filtering empties out would hand back a short episode that plays cleanly
     # and reports success. A failed job is the better outcome.
-    def silent(text, voice, token, language=None):
+    def silent(text, voice, token):
         return b"" if text == "Zweiter." else b"audio"
 
     with pytest.raises(errors.PipelineError) as caught:
@@ -261,7 +261,7 @@ def test_a_200_carrying_no_audio_is_transient_not_stored_as_silence(monkeypatch)
 
 
 def test_chunks_are_filed_under_the_episode_they_belong_to():
-    def echo(text, voice, token, language=None):
+    def echo(text, voice, token):
         return b"audio"
 
     scope = "a" * 16
@@ -276,7 +276,7 @@ def test_chunks_are_filed_under_the_episode_they_belong_to():
 def test_the_cache_is_keyed_per_voice():
     cache.write_chunk(cache.chunk_key("Ein Satz.", "Iapetus", "de"), b"iapetus")
 
-    def counting(text, voice, token, language=None):
+    def counting(text, voice, token):
         return b"umbriel"
 
     assert tts_agent.synthesize_all(["Ein Satz."], "Umbriel", synth=counting) == [

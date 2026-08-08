@@ -134,19 +134,16 @@ def load_meta(key: str) -> Episode | None:
         return None
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-        logger.warning("Skipping unreadable metadata: %s", path.name)
-        return None
-    # Valid JSON is not necessarily a record. An array, a string or a bare null
-    # would reach _from_dict and raise AttributeError on .items(), which is not
-    # a "skip" — it would propagate out of list_meta and break the whole
-    # library listing.
-    if not isinstance(raw, dict):
-        logger.warning("Skipping metadata that is not an object: %s", path.name)
-        return None
-    try:
+        if not isinstance(raw, dict):
+            # Valid JSON is not necessarily a record: an array, a string or a
+            # bare null would reach _from_dict and raise on .items().
+            raise TypeError("not a JSON object")
         return _from_dict(raw)
-    except (AttributeError, TypeError, ValueError):
+    except (ValueError, TypeError, OSError):
+        # ValueError covers both json.JSONDecodeError and UnicodeDecodeError,
+        # which are subclasses of it. Nothing may escape: list_meta() globs this
+        # directory, so one corrupt record would take the whole library listing
+        # down with it.
         logger.warning("Skipping unreadable metadata: %s", path.name)
         return None
 
