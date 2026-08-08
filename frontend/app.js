@@ -215,11 +215,104 @@ function renderArticle(job) {
   box.hidden = false;
 }
 
-/* ---------- the job card (placeholder — replaced in the next commit) ------ */
+/* ---------- the job card ------------------------------------------------- */
+
+const CONCURRENCY = 4;   // config.TTS_CONCURRENCY — four chunks at a time
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function bar(fraction, className) {
+  const track = el('div', className || 'bar');
+  const fill = el('i');
+  fill.setAttribute('aria-hidden', 'true');
+  fill.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
+  track.setAttribute('role', 'progressbar');
+  track.setAttribute('aria-valuemin', '0');
+  track.setAttribute('aria-valuemax', '100');
+  track.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
+  track.append(fill);
+  return track;
+}
+
+/* /status reports how many chunks are finished, not per-chunk state. The next
+   CONCURRENCY after them really are the ones in flight, so derive it. */
+function chunkStrip(done, total) {
+  const strip = el('div', 'chunks');
+  strip.setAttribute('aria-hidden', 'true');   // the counts are already in text
+  for (let i = 0; i < total; i += 1) {
+    const pill = el('i');
+    if (i < done) pill.classList.add('is-done');
+    else if (i < done + CONCURRENCY) pill.classList.add('is-running');
+    strip.append(pill);
+  }
+  return strip;
+}
+
+function eta(job) {
+  if (!job.chunks_done || !job.chunks_total) return '';
+  const perChunk = job.elapsed / job.chunks_done;
+  const left = perChunk * (job.chunks_total - job.chunks_done);
+  return left > 1 ? `noch ca. ${duration(left)}` : '';
+}
+
+/* The backend's `stage` strings are English; the card is German. Everything
+   needed to phrase it is already in the payload, which is why /status reports
+   chunk counts rather than only a sentence. */
+function stageLine(job) {
+  if (!job.text) return 'Artikel wird abgerufen';
+  if (!job.chunks_total) return 'Synthese wird vorbereitet';
+  if (job.chunks_done < job.chunks_total) {
+    return `Synthese, Chunk ${Math.max(1, job.chunks_done)} von ${job.chunks_total}`;
+  }
+  return 'Audio wird kodiert';
+}
+
+function renderRunning(job) {
+  const card = el('div', 'card job');
+
+  const line = stageLine(job);
+  const head = el('div', 'job-head');
+  head.append(el('span', 'tag tag-accent', 'Läuft'));
+  head.append(el('span', null, line));
+  const meta = eta(job);
+  if (meta) head.append(el('span', 'job-meta', meta));
+  card.append(head);
+
+  card.append(bar(job.progress || 0));
+
+  if (job.chunks_total) {
+    card.append(chunkStrip(job.chunks_done, job.chunks_total));
+  }
+
+  const foot = el('div', 'job-foot');
+  foot.append(el('span', null, job.text
+    ? `Abruf abgeschlossen · ${job.text_from_cache ? 'Text aus Cache' : 'Text neu erzeugt'}`
+    : 'Abruf läuft'));
+  foot.append(el('span', null, 'Vier Chunks gleichzeitig'));
+  if (job.cost_eur) foot.append(el('span', null, `geschätzt ${euro(job.cost_eur)}`));
+  card.append(foot);
+
+  announce(line);
+  return card;
+}
 
 function renderJob(job) {
-  $('#job-slot').textContent = `${job.state} — ${job.stage || ''}`;
+  const slot = $('#job-slot');
+  if (!job || job.state === 'idle') { slot.replaceChildren(); announce(''); return; }
+  if (job.state === 'done') { slot.replaceChildren(renderDone(job)); return; }
+  if (job.state === 'error') { slot.replaceChildren(renderError(job)); return; }
+  slot.replaceChildren(renderRunning(job));
 }
+
+/* ---------- done and error (placeholders — replaced in the next commit) --- */
+
+function renderDone(job) { return el('div', 'card job is-done', 'Fertig'); }
+function renderError(job) { return el('div', 'card job is-error', job.error || 'Fehler'); }
 
 /* ---------- wire-up ------------------------------------------------------ */
 
