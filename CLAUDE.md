@@ -122,18 +122,23 @@ opening the HTML as a `file://` URL would trigger CORS errors against the API.
 ```
 POST /process   {url, voice}  → {job_id}     returns immediately
 GET  /status/{job_id}         → the job snapshot (see below)
+GET  /text/{job_id}           → {text} — the narration, fetched ONCE, not per poll
 GET  /audio/{audio_id}        → audio/mpeg, Range-capable
 GET  /static/<file>           → frontend/ — stylesheets, app.js, fonts
 ```
 
-`/status` always carries `state`, `stage`, `progress`, `title`, `host`,
-`words`, `chars`, `chunks_done`, `chunks_total`, `text_from_cache`,
-`cost_eur` and `elapsed`, plus `text`, `audio_id` and `error` +
-`error_kind` once they are known. The frontend renders one shape rather than
+`/status` always carries `state`, `stage`, `progress`, `url`, `voice`,
+`title`, `host`, `words`, `chars`, `chunks_done`, `chunks_total`,
+`has_text`, `text_from_cache`, `cost_eur` and `elapsed`, plus `audio_id`
+and `error` + `error_kind` once they are known. The narration itself is
+**not** in this payload — it is ~16 KB and the browser polls once a second,
+so it comes from `/text/{job_id}` once `has_text` turns true. The frontend renders one shape rather than
 guarding every key, and picks its error card from `error_kind`
 (`retrieval | auth | synthesis`) — never by matching the English message.
 
-Work runs in a background thread; jobs live in an in-process dict. Polling
+Work runs in a background thread; jobs live in an in-process dict. **One
+pipeline at a time** — a second job waits and reports the `queued` stage,
+because two concurrent episodes exceed the memory of a single small container. Polling
 rather than a blocking request, because a full article takes minutes to
 synthesize and a single long request risks a browser timeout after all the
 API cost has already been spent.
