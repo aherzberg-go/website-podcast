@@ -183,6 +183,18 @@ async function poll() {
       clearCard();
       return;
     }
+    if (!response.ok) {
+      // Anything else non-OK is a fault on the server's side, not a missing
+      // job. Without this the body below would parse as a snapshot with no
+      // `state`, renderJob would fall through to the running card, and the
+      // poll would never stop — a spinner with no way out but a reload.
+      release();
+      renderJob({
+        state: 'error', error_kind: 'server', progress: 0,
+        error: `Server error ${response.status}.`,
+      });
+      return;
+    }
     job = await response.json();
   } catch (err) {
     release();
@@ -234,14 +246,18 @@ function el(tag, className, text) {
 }
 
 function bar(fraction) {
+  // Clamped once and used for both: the drawn width and the announced value
+  // must not be able to disagree, and aria-valuenow has to stay inside the
+  // min/max declared below.
+  const percent = Math.round(Math.min(1, Math.max(0, fraction)) * 100);
   const track = el('div', 'bar');
   const fill = el('i');
   fill.setAttribute('aria-hidden', 'true');
-  fill.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
+  fill.style.width = `${percent}%`;
   track.setAttribute('role', 'progressbar');
   track.setAttribute('aria-valuemin', '0');
   track.setAttribute('aria-valuemax', '100');
-  track.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
+  track.setAttribute('aria-valuenow', String(percent));
   track.append(fill);
   return track;
 }
@@ -427,6 +443,12 @@ const ERRORS = {
   offline: {
     tag: 'Server nicht erreichbar',
     hint: 'Der lokale Server antwortet nicht. Läuft uvicorn noch?',
+    dismiss: 'Verwerfen',
+  },
+  server: {
+    tag: 'Server-Fehler',
+    hint: 'Der Server hat den Auftrag nicht beantwortet. Die Ursache steht im '
+        + 'Terminal, in dem uvicorn läuft.',
     dismiss: 'Verwerfen',
   },
 };
