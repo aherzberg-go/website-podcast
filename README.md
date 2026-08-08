@@ -21,6 +21,12 @@ uv run uvicorn backend.main:app --port 8000
 
 Then open <http://localhost:8000>.
 
+The page and its assets are served from the same origin: `/` returns
+`frontend/index.html`, and everything next to it — `styles.css`, `app.css`,
+`app.js`, the fonts — is served from `/static`. The two typefaces are
+self-hosted rather than pulled from Google Fonts, so the app works with no
+internet connection at all.
+
 ## Tests
 
 ```bash

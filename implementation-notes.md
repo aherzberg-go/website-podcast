@@ -282,3 +282,75 @@ findings were latent bugs waiting for a plausible action.
   tests cover the store split, the two newly atomic writers and
   `store.is_complete`. Suite: **152 passed**, net three fewer than 155. Nothing
   was weakened or deleted to make a change pass.
+
+## Phase 2: frontend shell and the Aufnehmen screen (2026-08-08)
+
+The unstyled 145-line page is gone. `frontend/` is now a four-file app: one
+`index.html` holding every screen as a `<section>`, one `app.js`, and two
+vendored stylesheets served from `/static`. No framework, no build step, no
+npm — the project deliberately has none and still has none.
+
+- **One document, sections toggled, not four pages.** Navigating between real
+  pages destroys the `<audio>` element and stops playback mid-episode. So there
+  is exactly one document, one `<audio>` that lives outside every section, and a
+  hash router that shows and hides `<section data-screen>`. The router already
+  understands a parameterised sub-view (`#folge/<key>`) whose active tab is a
+  *different* screen, because the player in a later phase highlights Bibliothek
+  rather than a tab of its own — getting that wrong would mean rewriting the
+  router later for no gain now.
+- **"Frontend only" did not hold, and that was the right call.** The designed
+  running card shows an ETA, a per-chunk strip, "Text aus Cache", an estimated
+  cost, the article title and its hostname; the done card an elapsed time and a
+  cost; the error card *which* of the three failures happened. `/status`
+  reported none of it. All of it was either already computed or one line away,
+  so `snapshot()` gained ten fields rather than the card being shipped as a
+  guess. `error_kind` matters most: the frontend picks its recovery card from
+  `"retrieval" | "auth" | "synthesis"` and never matches on an English error
+  string, which would break the moment one is reworded.
+- **Fonts are self-hosted.** `styles.css` pulled Caprasimo and Figtree from
+  Google Fonts with an `@import`, which breaks a local-only tool the moment it
+  is offline. Both are vendored as the `latin` woff2 subset (~21 KB and ~20 KB),
+  which covers U+0000–00FF — every German umlaut and ß, the accents French
+  needs, plus € and ·. Figtree is variable: Google serves one file for weights
+  400, 600 and 700, so `font-weight: 400 700` on a single `@font-face` is
+  correct rather than a guess.
+- **Six divergences between `app.css` and the canvas**, all fixed when
+  vendoring, each with a comment saying why. Five were listed in the plan: use
+  `<i>` for bar children (the CSS styles `> i`, the canvas markup used
+  `<span>`, and the mismatch fails silently as invisible bars); restore the
+  nav's 1px bottom border, which `styles.css` explicitly sets to `none`; the
+  done card's shorter waveform; the error card's tighter gap; and `100dvh`
+  with a `100vh` fallback, because on iOS `100vh` exceeds the visible viewport.
+  The sixth surfaced only in the browser: `.job.is-done` recoloured the
+  progress *track* to accent-2 but not the fill that covers it at 100% width,
+  so the finished card's bar came out accent orange.
+- **A cascade bug the plan could not have predicted.** `app.css` styled the
+  hero lede as `.hero p`. That descendant selector outranks `.note`, so the two
+  12px notes that live inside the hero — the "Zurzeit nur Deutsch" line and the
+  inline form error — silently rendered at 15px in the lede's colour. Scoped to
+  `.hero .lede` instead. Worth remembering: an element-plus-ancestor selector is
+  a specificity trap for any single-class utility used inside it.
+- **The live region is not the card.** `#job-slot` is rebuilt from scratch once
+  a second by the poll, so putting `aria-live` on it would make a screen reader
+  re-read the whole card every second. A separate visually hidden one-line
+  summary carries the announcement and only changes when the wording does.
+- **The stage line is composed in German by the frontend.** `jobs.STAGES` is
+  English ("Synthesizing, chunk 7 of 12…") and the design is German ("Synthese,
+  Chunk 7 von 12"). Rather than translate in the backend or show English in a
+  German UI, the card phrases it from `chunks_done` / `chunks_total` — which is
+  exactly why those fields were added. Error messages are the opposite case and
+  stay English verbatim: `errors.py` says they are the user-facing contract, and
+  a German line underneath supplies the context.
+- **The download button says "MP3 laden", not the canvas's "WAV laden".**
+  `/audio/{id}` has served `audio/mpeg` since the encode step landed. German UI
+  copy is otherwise taken verbatim from the handoff; a button may not name a
+  format it does not hand you.
+- **Verified without spending anything.** A complete episode was seeded into
+  `backend/episodes/` with a matching narration in the text cache, so
+  `store.is_complete()` short-circuits the pipeline and a real job runs
+  `POST /process` → poll → done card → play → download with no API call at all.
+  That covered the whole loop including reload recovery — reloading mid-job
+  reattaches via `sessionStorage`, and an unknown job id clears the form instead
+  of hanging. The fixture was deleted afterwards. The running card, which cannot
+  be reached this way, was driven directly through `renderJob` and compared
+  against the canvas source field by field.

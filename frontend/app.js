@@ -354,7 +354,6 @@ function renderDone(job) {
   listen.addEventListener('click', () => {
     audio.src = `/audio/${job.audio_id}`;
     audio.controls = true;
-    audio.style.width = '100%';
     card.append(audio);          // Phase 5 replaces this with the real player.
     audio.play().catch(() => {}); // a blocked autoplay is not an error here
   });

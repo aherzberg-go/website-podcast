@@ -141,6 +141,16 @@
 /* The canvas draws the done card's waveform shorter than the player's. */
 .job.is-done .wf { height: 34px; }
 
+/* The canvas gives the job card's actions a real hit area (44px on 3a, 40px
+   on 3b); app.css set none, so they fell back to the .btn default of ~36px —
+   under the 44px floor at mobile widths. One height everywhere is 4px taller
+   than 3b's error buttons and keeps the floor without a second breakpoint. */
+.job .row .btn { min-height: 44px; }
+
+/* The placeholder player: "Anhören" moves the app's one <audio> element into
+   the done card. Phase 5 replaces this with the designed player. */
+.job audio { width: 100%; }
+
 .job.is-error { background: var(--app-error-fill); }
 .job.is-error { gap: var(--space-3); }   /* canvas is tighter than .job's space-4 */
 .job.is-error p { margin: 0; font-size: 15px; }
@@ -289,6 +299,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .job-foot { flex-direction: column; gap: 2px; font-size: 11px; }
   .chunks { gap: 4px; }
 
+  /* 3h: the card's actions stack rather than squeezing three buttons and a
+     meta line onto one 390px row — primary full width, the rest half each. */
+  .job .row { flex-wrap: wrap; }
+  .job .row .btn-primary { flex: 1 0 100%; }
+  .job .row .btn-secondary, .job .row .btn-ghost { flex: 1 0 40%; }
+  .job .row .job-meta { flex-basis: 100%; margin-left: 0; }
+  .job.is-error .job-hint { font-size: 12px; }   /* 3h drops it a step */
+
   .wf { height: 36px; gap: 2px; }
   .wf > i { width: 2px; }
   .player { padding: var(--space-4); gap: var(--space-3); }
@@ -327,4 +345,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .blob-lg { width: 220px; height: 220px; right: -90px; top: -60px; }
 
   .ghost { height: 56px; border-radius: var(--radius-lg); }
+}
+
+/* The design only animates hover and active tints, but say so explicitly.
+   This is the one justified !important in the file — it exists to override
+   any transition, including ones added later. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
 }

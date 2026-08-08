@@ -57,14 +57,16 @@ how much work you did.
 
 ## Project status
 
-Implemented and verified end to end on 2026-08-07. See
+Implemented and verified end to end on 2026-08-07; the designed frontend
+landed 2026-08-08 (Phase 2). See
 `docs/superpowers/specs/2026-08-07-url-to-podcast-design.md` for the design,
-`docs/superpowers/plans/2026-08-07-url-to-podcast.md` for the build plan, and
-`implementation-notes.md` for what was learned while building it.
+`docs/superpowers/plans/2026-08-07-url-to-podcast.md` for the build plan,
+`docs/superpowers/plans/2026-08-08-phase-2-frontend-aufnehmen.md` for Phase 2,
+and `implementation-notes.md` for what was learned while building both.
 
 ```bash
 uv sync                                        # install
-uv run pytest                                  # 152 tests, no network access
+uv run pytest                                  # 165 tests, no network access
 uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
 ```
 
@@ -82,6 +84,35 @@ podcast-style spoken version of that article. Two Gemini calls in sequence —
 one rewrites the article into German narration, one turns that text into
 speech. Personal tool, single user, no deployment.
 
+## The frontend
+
+Since Phase 2 the frontend is the designed app shell, not the original
+unstyled page: one `frontend/index.html` holding every screen as a
+`<section>`, one `frontend/app.js` (hash router, polling, rendering), and two
+stylesheets. Sections are shown and hidden rather than navigated to, so the
+single `<audio>` element survives tab switches. Plain HTML, CSS and vanilla
+ES2022 — **no framework, no build step, no npm, no TypeScript.** That is a
+project constraint, not an oversight.
+
+Only the Aufnehmen screen is built. Bibliothek, Stapel, Nutzung and the player
+ship as honest "kommt in einer späteren Version" panels.
+
+Both stylesheets are vendored from
+`Podcast reader UI mockups/design_handoff_podcast_reader/`:
+
+- `frontend/styles.css` — the Organic design system: tokens and components
+  (`.btn`, `.card`, `.input`, `.seg`, `.tag`, `.nav`, `.table`, `.dialog`).
+  **Do not edit it**, beyond the one `@font-face` block that replaced its
+  Google Fonts `@import` so the app works offline.
+- `frontend/app.css` — this app's layout layer, and ours to edit. It layers on
+  top of the design system: `<div class="card job">`, never `<div class="job">`.
+
+Rules the design imposes and the code depends on: the content column hugs the
+left and never gets `margin-inline: auto`; one breakpoint at 720px; no inline
+`style=` attributes except data-driven widths and heights; decorative bar
+children are `<i>`, not `<span>`, because the CSS styles `> i` and the
+mismatch fails silently.
+
 ## Planned architecture
 
 FastAPI on `localhost:8000` serves both the JSON API and the frontend
@@ -89,10 +120,18 @@ FastAPI on `localhost:8000` serves both the JSON API and the frontend
 opening the HTML as a `file://` URL would trigger CORS errors against the API.
 
 ```
-POST /process   {url}   → {job_id}     returns immediately
-GET  /status/{job_id}   → {state, stage, progress, text?, audio_id?, error?}
-GET  /audio/{audio_id}  → audio/mpeg
+POST /process   {url, voice}  → {job_id}     returns immediately
+GET  /status/{job_id}         → the job snapshot (see below)
+GET  /audio/{audio_id}        → audio/mpeg, Range-capable
+GET  /static/<file>           → frontend/ — stylesheets, app.js, fonts
 ```
+
+`/status` always carries `state`, `stage`, `progress`, `title`, `host`,
+`words`, `chars`, `chunks_done`, `chunks_total`, `text_from_cache`,
+`cost_eur` and `elapsed`, plus `text`, `audio_id` and `error` +
+`error_kind` once they are known. The frontend renders one shape rather than
+guarding every key, and picks its error card from `error_kind`
+(`retrieval | auth | synthesis`) — never by matching the English message.
 
 Work runs in a background thread; jobs live in an in-process dict. Polling
 rather than a blocking request, because a full article takes minutes to
