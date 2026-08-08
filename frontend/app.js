@@ -13,45 +13,39 @@ const audio = $('#audio');
 
 /* ---------- routing ------------------------------------------------------ */
 
-// Which nav tab lights up for each screen. The player is a sub-view of the
-// library, not a tab of its own — see 1d, whose nav highlights Bibliothek.
-const TABS = {
-  aufnehmen: 'aufnehmen',
-  bibliothek: 'bibliothek',
-  stapel: 'stapel',
-  nutzung: 'nutzung',
-  folge: 'bibliothek',
-};
-
-const TITLES = {
-  aufnehmen: 'Aufnehmen',
-  bibliothek: 'Bibliothek',
-  stapel: 'Stapel',
-  nutzung: 'Nutzung',
-  folge: 'Folge',
+// Every screen, and which nav tab lights up for it. The player is a sub-view
+// of the library, not a tab of its own — see 1d, whose nav highlights
+// Bibliothek. One table rather than two parallel ones, so a screen cannot get
+// a tab without a title.
+const SCREENS = {
+  aufnehmen: { tab: 'aufnehmen', title: 'Aufnehmen' },
+  bibliothek: { tab: 'bibliothek', title: 'Bibliothek' },
+  stapel: { tab: 'stapel', title: 'Stapel' },
+  nutzung: { tab: 'nutzung', title: 'Nutzung' },
+  folge: { tab: 'bibliothek', title: 'Folge' },
 };
 
 function parseHash() {
-  const raw = location.hash.replace(/^#/, '');
-  const [screen, param] = raw.split('/');
-  return TABS[screen] ? { screen, param: param || '' } : { screen: 'aufnehmen', param: '' };
+  // The param half is unread until Phase 5's #folge/<key>; the split is here
+  // now so the router does not have to be rewritten around it later.
+  const [screen, param] = location.hash.replace(/^#/, '').split('/');
+  return SCREENS[screen] ? { screen, param: param || '' } : { screen: 'aufnehmen', param: '' };
 }
 
 function route() {
-  const { screen, param } = parseHash();
+  const { screen } = parseHash();
   $$('[data-screen]').forEach((section) => {
     section.hidden = section.dataset.screen !== screen;
   });
   $$('.app-nav a').forEach((link) => {
-    if (link.dataset.tab === TABS[screen]) link.setAttribute('aria-current', 'page');
+    if (link.dataset.tab === SCREENS[screen].tab) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
   // Blobs decorate the Aufnehmen hero only.
   $$('.blob').forEach((blob) => { blob.hidden = screen !== 'aufnehmen'; });
   document.title = screen === 'aufnehmen'
     ? 'URL zu Podcast'
-    : `URL zu Podcast — ${TITLES[screen]}`;
-  return { screen, param };
+    : `URL zu Podcast — ${SCREENS[screen].title}`;
 }
 
 window.addEventListener('hashchange', route);
@@ -85,8 +79,10 @@ async function postJson(path, body) {
 
 /* ---------- German formatting -------------------------------------------- */
 
-const euro = (n) =>
-  n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+// One formatter, built once: constructing an Intl formatter costs far more
+// than using one, and the running card formats a euro amount every second.
+const EUR = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+const euro = (n) => EUR.format(n);
 
 function duration(seconds) {
   const total = Math.round(seconds);
@@ -108,6 +104,13 @@ function showFormError(message) {
   const line = $('#voice-error');
   line.textContent = message || '';
   line.hidden = !message;
+}
+
+function resetUrl() {
+  const box = $('#url');
+  box.value = '';
+  box.classList.remove('is-error');
+  box.focus();
 }
 
 /* The job card is rebuilt from scratch on every poll, so it cannot itself be
@@ -135,10 +138,14 @@ async function start() {
     payload = await postJson('/process', { url, voice });
   } catch (err) {
     setBusy(false);
+    clearCard();
+    if (err.message === OFFLINE) {
+      // A dead server is not the form's fault; it gets the error card.
+      renderJob({ state: 'error', error: OFFLINE, error_kind: 'offline', progress: 0 });
+      return;
+    }
     // A 400 from /process is a validation problem with the form, not a job
     // failure — it gets the inline line, not the error card.
-    $('#job-slot').replaceChildren();
-    announce('');
     $('#url').classList.add('is-error');
     showFormError(err.message);
     return;
@@ -155,11 +162,14 @@ function attach(jobId) {
   poll();
 }
 
+/* Stop following the job and hand the form back. No caller ever wants one
+   without the other. */
 function release() {
   clearInterval(pollTimer);
   pollTimer = null;
   currentJobId = null;
   sessionStorage.removeItem(JOB_KEY);
+  setBusy(false);
 }
 
 async function poll() {
@@ -170,29 +180,20 @@ async function poll() {
     if (response.status === 404) {
       // The server restarted, or this job predates it. Nothing to reattach to.
       release();
-      setBusy(false);
-      $('#job-slot').replaceChildren();
-      announce('');
+      clearCard();
       return;
     }
     job = await response.json();
   } catch (err) {
     release();
-    setBusy(false);
-    renderJob({
-      state: 'error', error: OFFLINE,
-      error_kind: 'synthesis', progress: 0,
-    });
+    renderJob({ state: 'error', error: OFFLINE, error_kind: 'offline', progress: 0 });
     return;
   }
 
   renderJob(job);
   renderArticle(job);
 
-  if (job.state === 'done' || job.state === 'error') {
-    release();
-    setBusy(false);
-  }
+  if (job.state === 'done' || job.state === 'error') release();
 }
 
 /* A job survives a reload server-side; reattach instead of losing it. */
@@ -205,9 +206,15 @@ function restoreJob() {
 
 /* The narration arrives before the audio does (job.text is set at the end of
    step A), so it shows during synthesis rather than waiting for "done". */
+let shownText = null;
+
 function renderArticle(job) {
   const box = $('#article');
   if (!job.text) { box.hidden = true; return; }
+  // The narration never changes once step A has finished, but poll() calls
+  // this every second — so split the text and touch the DOM only once.
+  if (job.text === shownText && !box.hidden) return;
+  shownText = job.text;
   $('#article-title').textContent = job.title || '';
   $('#article-host').textContent = job.host || '';
   // First paragraph only — the full transcript belongs to the player.
@@ -226,8 +233,8 @@ function el(tag, className, text) {
   return node;
 }
 
-function bar(fraction, className) {
-  const track = el('div', className || 'bar');
+function bar(fraction) {
+  const track = el('div', 'bar');
   const fill = el('i');
   fill.setAttribute('aria-hidden', 'true');
   fill.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
@@ -253,6 +260,16 @@ function chunkStrip(done, total) {
   return strip;
 }
 
+/* Every card's header: a tag, an optional status line, an optional
+   right-aligned meta line. Written once instead of three times. */
+function jobHead(tagClass, tagText, line, meta) {
+  const head = el('div', 'job-head');
+  head.append(el('span', `tag ${tagClass}`, tagText));
+  if (line) head.append(el('span', null, line));
+  if (meta) head.append(el('span', 'job-meta', meta));
+  return head;
+}
+
 function eta(job) {
   if (!job.chunks_done || !job.chunks_total) return '';
   const perChunk = job.elapsed / job.chunks_done;
@@ -276,12 +293,7 @@ function renderRunning(job) {
   const card = el('div', 'card job');
 
   const line = stageLine(job);
-  const head = el('div', 'job-head');
-  head.append(el('span', 'tag tag-accent', 'Läuft'));
-  head.append(el('span', null, line));
-  const meta = eta(job);
-  if (meta) head.append(el('span', 'job-meta', meta));
-  card.append(head);
+  card.append(jobHead('tag-accent', 'Läuft', line, eta(job)));
 
   card.append(bar(job.progress || 0));
 
@@ -314,12 +326,12 @@ function renderJob(job) {
 // A stable decorative shape: real peaks are in the episode record and belong
 // to Phase 5's player. Seeded from the audio id so it does not jitter as the
 // card re-renders.
-function decorativeWave(seed, count = 32) {
+function decorativeWave(seed) {
   const wave = el('div', 'wf');
   wave.setAttribute('aria-hidden', 'true');
   let h = 0;
   for (let i = 0; i < seed.length; i += 1) h = (h * 31 + seed.charCodeAt(i)) | 0;
-  for (let i = 0; i < count; i += 1) {
+  for (let i = 0; i < 32; i += 1) {
     h = (h * 1103515245 + 12345) & 0x7fffffff;
     const pill = el('i');
     pill.style.height = `${10 + (h % 25)}px`;
@@ -328,31 +340,40 @@ function decorativeWave(seed, count = 32) {
   return wave;
 }
 
-function clearJob() {
+/* Take the card down. clearJob() also drops the narration preview, which is
+   right when the user is starting over and wrong when a job merely vanished. */
+function clearCard() {
   $('#job-slot').replaceChildren();
-  $('#article').hidden = true;
   announce('');
 }
 
+function clearJob() {
+  clearCard();
+  $('#article').hidden = true;
+  shownText = null;
+}
+
 function renderDone(job) {
+  // Pulled out of the payload so the handlers below capture two short strings
+  // rather than the whole job, whose `text` is the entire narration and would
+  // be retained for as long as the card is on screen.
+  const audioId = job.audio_id;
+  const title = job.title;
   const card = el('div', 'card job is-done');
 
-  const head = el('div', 'job-head');
-  head.append(el('span', 'tag tag-accent-2', 'Fertig'));
-  head.append(el('span', null, job.chunks_total
-    ? `${job.chunks_total} von ${job.chunks_total} Chunks synthetisiert`
-    : 'Folge liegt bereit'));
-  head.append(el('span', 'job-meta',
+  card.append(jobHead('tag-accent-2', 'Fertig',
+    job.chunks_total
+      ? `${job.chunks_total} von ${job.chunks_total} Chunks synthetisiert`
+      : 'Folge liegt bereit',
     `in ${duration(job.elapsed)} · ${euro(job.cost_eur)}`));
-  card.append(head);
 
   card.append(bar(1));
-  card.append(decorativeWave(job.audio_id || 'x'));
+  card.append(decorativeWave(audioId || 'x'));
 
   const actions = el('div', 'row');
   const listen = el('button', 'btn btn-primary', 'Anhören');
   listen.addEventListener('click', () => {
-    audio.src = `/audio/${job.audio_id}`;
+    audio.src = `/audio/${audioId}`;
     audio.controls = true;
     card.append(audio);          // Phase 5 replaces this with the real player.
     audio.play().catch(() => {}); // a blocked autoplay is not an error here
@@ -363,17 +384,12 @@ function renderDone(job) {
   // the encode step landed, and a button may not name a format it does not
   // hand you.
   const download = el('a', 'btn btn-secondary', 'MP3 laden');
-  download.href = `/audio/${job.audio_id}`;
-  download.setAttribute('download', `${job.title || 'folge'}.mp3`);
+  download.href = `/audio/${audioId}`;
+  download.setAttribute('download', `${title || 'folge'}.mp3`);
   actions.append(download);
 
   const fresh = el('button', 'btn btn-ghost', 'Neue URL');
-  fresh.addEventListener('click', () => {
-    $('#url').value = '';
-    $('#url').classList.remove('is-error');
-    clearJob();
-    $('#url').focus();
-  });
+  fresh.addEventListener('click', () => { clearJob(); resetUrl(); });
   actions.append(fresh);
 
   actions.append(el('span', 'job-meta', 'In der Bibliothek gespeichert'));
@@ -385,19 +401,32 @@ function renderDone(job) {
 
 /* ---------- error ------------------------------------------------------- */
 
-// One card, three variants keyed on error_kind — never on the English message
-// text. The recovery actions differ per kind; see canvas 3b.
+// One card, one variant per failure, keyed on error_kind — never on the
+// English message text. Everything that differs between them lives here as
+// data rather than as branches in the renderer: `blamesUrl` marks the field
+// red, `clearsUrl` empties it, `copy` adds the clipboard button. See 3b.
+//
+// The first three kinds come from backend/errors.py via jobs._ERROR_KINDS.
+// `offline` is the frontend's own: the server never answered, so it never
+// named a kind.
 const ERRORS = {
   retrieval: {
     tag: 'Abruf fehlgeschlagen',
     hint: 'Die Seite lässt den Abruf nicht zu. Es wird kein Ersatztext erzeugt — '
         + 'lieber keine Folge als eine erfundene.',
     dismiss: 'Andere URL',
+    blamesUrl: true,
+    clearsUrl: true,
   },
   auth: { tag: 'Anmeldung abgelaufen', hint: '', copy: true, dismiss: '' },
   synthesis: {
     tag: 'Synthese fehlgeschlagen',
     hint: 'Fertige Chunks bleiben im Cache. Ein neuer Lauf überspringt sie.',
+    dismiss: 'Verwerfen',
+  },
+  offline: {
+    tag: 'Server nicht erreichbar',
+    hint: 'Der lokale Server antwortet nicht. Läuft uvicorn noch?',
     dismiss: 'Verwerfen',
   },
 };
@@ -406,29 +435,30 @@ function renderError(job) {
   const kind = ERRORS[job.error_kind] ? job.error_kind : 'synthesis';
   const spec = ERRORS[kind];
   const resuming = kind === 'synthesis' && job.chunks_done > 0;
+  const message = job.error || 'Something went wrong.';
   const card = el('div', 'card job is-error');
 
-  const head = el('div', 'job-head');
-  head.append(el('span', 'tag tag-error', spec.tag));
+  let meta = '';
   if (kind === 'retrieval') {
-    head.append(el('span', 'job-meta',
-      `nach ${duration(job.elapsed)} abgebrochen · keine Kosten`));
+    meta = `nach ${duration(job.elapsed)} abgebrochen · keine Kosten`;
   } else if (resuming) {
-    head.append(el('span', 'job-meta',
-      `bei Chunk ${job.chunks_done + 1} von ${job.chunks_total} · `
-      + `${euro(job.cost_eur)} bereits verbraucht`));
+    // Scaled: job.cost_eur is the estimate for the whole episode, and only the
+    // chunks that finished were actually paid for.
+    const spent = job.cost_eur * job.chunks_done / job.chunks_total;
+    meta = `bei Chunk ${job.chunks_done + 1} von ${job.chunks_total} · `
+         + `${euro(spent)} bereits verbraucht`;
   }
-  card.append(head);
+  card.append(jobHead('tag-error', spec.tag, '', meta));
 
   // Verbatim from backend/errors.py, in English. Do not translate.
-  card.append(el('p', null, job.error || 'Something went wrong.'));
+  card.append(el('p', null, message));
   if (spec.hint) card.append(el('p', 'job-hint', spec.hint));
 
   const actions = el('div', 'row');
   if (spec.copy) {
+    const command = (message.match(/gcloud .*/) || [''])[0];
     const copy = el('button', 'btn btn-secondary', 'Befehl kopieren');
     copy.addEventListener('click', async () => {
-      const command = (job.error.match(/gcloud .*/) || [''])[0];
       try {
         await navigator.clipboard.writeText(command);
         copy.textContent = 'Kopiert';
@@ -449,19 +479,18 @@ function renderError(job) {
   if (spec.dismiss) {
     const other = el('button', 'btn btn-ghost', spec.dismiss);
     other.addEventListener('click', () => {
-      if (kind === 'retrieval') {
-        $('#url').value = '';
-        $('#url').classList.remove('is-error');
-        $('#url').focus();
-      }
       clearJob();
+      if (spec.clearsUrl) resetUrl();
     });
     actions.append(other);
   }
 
   card.append(actions);
-  $('#url').classList.add('is-error');
-  announce(`${spec.tag}. ${job.error || ''}`);
+  // Only when the URL is what failed. Expired credentials and a dead server
+  // are not the field's fault, and marking it red would send you editing a
+  // URL that is fine.
+  if (spec.blamesUrl) $('#url').classList.add('is-error');
+  announce(`${spec.tag}. ${message}`);
   return card;
 }
 

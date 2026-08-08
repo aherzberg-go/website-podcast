@@ -153,7 +153,7 @@ def _narration(url: str, language: str) -> tuple[str, bool]:
 
 def _synthesize_and_store(
     job: Job, url: str, voice: str, language: str, text: str, audio_id: str
-) -> None:
+) -> store.Episode:
     """Step B and everything after it: speak the text, encode it, store it.
 
     Separate from run() only for shape. run() is then a short sequence of
@@ -199,13 +199,17 @@ def _synthesize_and_store(
         episode = store.Episode(
             key=audio_id,
             url=url,
-            host=_host(url),
-            title=_title_from_url(url),
+            # From the job, not re-derived: run() computed all four before
+            # calling this, and one fact must not have two derivations —
+            # when Phase 3 has the model supply a real title, only run()
+            # would have learned it.
+            host=job.host,
+            title=job.title,
             created=datetime.date.today().isoformat(),
             voice=voice,
             language=language,
-            chars=len(text),
-            words=len(text.split()),
+            chars=job.chars,
+            words=job.words,
             duration=duration,
             size_bytes=len(mp3),
             cost_eur=pricing.actual_total_eur(duration, len(text)),
@@ -220,8 +224,20 @@ def _synthesize_and_store(
         # same reason — it can fail too, and the MP3 is already on disk.
         store.delete(audio_id)
         raise
-    job.cost_eur = episode.cost_eur  # measured, replacing run()'s estimate
     cache.clear_chunks(audio_id)
+    # Returned rather than poked onto the job here: run() reconciles the job's
+    # display fields from the Episode in one place, for both the synthesized
+    # and the already-stored path.
+    return episode
+
+
+def _fail(job: Job, message: str) -> None:
+    """The one way a job ends badly. Both handlers in run() go through here so
+    a field added to the failure state cannot be forgotten in one of them."""
+    job.error = message
+    job.error_kind = _ERROR_KINDS.get(message, "synthesis")
+    job.state = "error"
+    job.finished = time.monotonic()
 
 
 def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> None:
@@ -239,22 +255,22 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         job.text_from_cache = from_cache
         job.chars = len(text)
         job.words = len(text.split())
-        # An estimate until the audio exists; _synthesize_and_store replaces it
-        # with the measured figure.
+        # The only figure that exists before an Episode does. Everything below
+        # replaces it with the measured one.
         job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
 
         audio_id = store.audio_key(url, voice, language)
         # is_complete, not has_audio: a stored episode is both halves, and what
         # counts as complete is the store's business. See store.is_complete.
-        if not store.is_complete(audio_id):
-            _synthesize_and_store(job, url, voice, language, text, audio_id)
-        else:
-            # A cached run still needs real numbers to show.
+        if store.is_complete(audio_id):
             episode = store.load_meta(audio_id)
-            if episode is not None:
-                job.cost_eur = episode.cost_eur
-                job.chunks_total = len(episode.chunk_seconds)
-                job.chunks_done = job.chunks_total
+        else:
+            episode = _synthesize_and_store(job, url, voice, language, text, audio_id)
+        # One reconcile for both paths: the Episode is the source of truth for
+        # what an episode cost and how many chunks it took.
+        if episode is not None:
+            job.cost_eur = episode.cost_eur
+            job.chunks_total = job.chunks_done = len(episode.chunk_seconds)
 
         job.audio_id = audio_id
         job.stage = STAGES["done"]
@@ -263,16 +279,10 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         job.finished = time.monotonic()
     except errors.PipelineError as exc:
         logger.warning("Job %s failed: %s", job.id, exc)
-        job.error = str(exc)
-        job.error_kind = _ERROR_KINDS.get(str(exc), "synthesis")
-        job.state = "error"
-        job.finished = time.monotonic()
+        _fail(job, str(exc))
     except Exception:  # nothing may escape into the thread
         logger.exception("Job %s crashed", job.id)
-        job.error = errors.SYNTHESIS_FAILED
-        job.error_kind = "synthesis"
-        job.state = "error"
-        job.finished = time.monotonic()
+        _fail(job, errors.SYNTHESIS_FAILED)
 
 
 def start(url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> Job:

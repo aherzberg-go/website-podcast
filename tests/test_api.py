@@ -115,6 +115,7 @@ def test_path_traversal_in_the_audio_id_is_refused(client):
 def test_root_serves_the_frontend(client):
     response = client.get("/")
     assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
     assert "<audio" in response.text
 
 
@@ -129,12 +130,6 @@ def test_fonts_are_served(client):
     response = client.get("/static/fonts/caprasimo-latin.woff2")
     assert response.status_code == 200
     assert response.content[:4] == b"wOF2"
-
-
-def test_the_index_page_is_still_served_at_the_root(client):
-    response = client.get("/")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
 
 
 def test_the_static_mount_does_not_shadow_the_api(client):

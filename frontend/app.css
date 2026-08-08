@@ -132,11 +132,11 @@
 .chunks > i.is-running { background: var(--color-accent-400); }
 
 .job.is-done { background: var(--color-accent-2-100); }
-.job.is-done .bar { background: var(--color-accent-2-500); }
-/* app.css recoloured the track but not the fill, which sits on top of it at
-   100% width — so the done card's bar came out accent orange. The canvas
-   (3a) draws it solid accent-2. */
-.job.is-done .bar > i { background: var(--color-accent-2-500); }
+/* The fill as well as the track: app.css recoloured only the track, which the
+   fill covers completely at 100% width, so the done card's bar came out
+   accent orange. The canvas (3a) draws bar and waveform solid accent-2. */
+.job.is-done .bar,
+.job.is-done .bar > i,
 .job.is-done .wf > i { background: var(--color-accent-2-500); }
 /* The canvas draws the done card's waveform shorter than the player's. */
 .job.is-done .wf { height: 34px; }
@@ -151,8 +151,10 @@
    the done card. Phase 5 replaces this with the designed player. */
 .job audio { width: 100%; }
 
-.job.is-error { background: var(--app-error-fill); }
-.job.is-error { gap: var(--space-3); }   /* canvas is tighter than .job's space-4 */
+.job.is-error {
+  background: var(--app-error-fill);
+  gap: var(--space-3);   /* canvas is tighter than .job's space-4 */
+}
 .job.is-error p { margin: 0; font-size: 15px; }
 .job.is-error .job-hint { font-size: 13px; color: var(--color-neutral-700); max-width: 560px; }
 .tag-error { background: var(--app-error-tint); color: var(--app-error-ink); }
