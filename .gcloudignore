@@ -1,0 +1,21 @@
+# What NOT to upload to Cloud Build. Note this file REPLACES .gitignore's
+# effect on the upload, so anything the build needs must not be listed here —
+# uv.lock in particular.
+.git/
+.gitignore
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# The user's own episodes and scratch: 183 MB, and the container starts empty.
+backend/cache/
+backend/episodes/
+
+# Not needed at runtime.
+tests/
+docs/
+Podcast reader UI mockups/
+*.md
+!README.md
