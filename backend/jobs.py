@@ -10,6 +10,7 @@ import datetime
 import logging
 import re
 import threading
+import time
 import urllib.parse
 import uuid
 from dataclasses import dataclass
@@ -39,6 +40,15 @@ STAGES = {
 _FETCH_SHARE = 0.1  # fraction of the progress bar spent on Step A
 _ENCODE_SHARE = 0.05  # and the tail spent turning WAV into MP3
 
+# The UI needs three different recovery cards, and matching on the English
+# message text would break the moment a string is reworded.
+_ERROR_KINDS = {
+    errors.RETRIEVAL_FAILED: "retrieval",
+    errors.AUTH_EXPIRED: "auth",
+    errors.SYNTHESIS_FAILED: "synthesis",
+    errors.FFMPEG_MISSING: "synthesis",
+}
+
 
 @dataclass
 class Job:
@@ -49,6 +59,19 @@ class Job:
     text: str | None = None
     audio_id: str | None = None
     error: str | None = None
+    # Everything below exists so the UI can render the designed cards without
+    # parsing `stage` or matching on an English error string.
+    title: str = ""
+    host: str = ""
+    words: int = 0
+    chars: int = 0
+    chunks_done: int = 0
+    chunks_total: int = 0
+    text_from_cache: bool = False
+    cost_eur: float = 0.0
+    error_kind: str = ""  # retrieval | auth | synthesis
+    started: float = 0.0  # time.monotonic() at the start of run()
+    finished: float = 0.0
 
 
 _jobs: dict[str, Job] = {}
@@ -68,14 +91,34 @@ def get(job_id: str) -> Job | None:
 
 
 def snapshot(job: Job) -> dict:
-    """The /status payload. Optional fields appear only once they are set."""
-    payload = {"state": job.state, "stage": job.stage, "progress": job.progress}
+    """The /status payload.
+
+    Every field the UI reads is always present, so the frontend renders one
+    shape instead of guarding each key. Only the three genuinely absent-until-
+    known values stay optional.
+    """
+    elapsed = (job.finished or time.monotonic()) - job.started if job.started else 0.0
+    payload = {
+        "state": job.state,
+        "stage": job.stage,
+        "progress": job.progress,
+        "title": job.title,
+        "host": job.host,
+        "words": job.words,
+        "chars": job.chars,
+        "chunks_done": job.chunks_done,
+        "chunks_total": job.chunks_total,
+        "text_from_cache": job.text_from_cache,
+        "cost_eur": job.cost_eur,
+        "elapsed": round(elapsed, 1),
+    }
     if job.text is not None:
         payload["text"] = job.text
     if job.audio_id is not None:
         payload["audio_id"] = job.audio_id
     if job.error is not None:
         payload["error"] = job.error
+        payload["error_kind"] = job.error_kind
     return payload
 
 
@@ -96,16 +139,16 @@ def _title_from_url(url: str) -> str:
     return title or parsed.netloc
 
 
-def _narration(url: str, language: str) -> str:
-    """Step A, with its cache checked first."""
+def _narration(url: str, language: str) -> tuple[str, bool]:
+    """Step A, with its cache checked first. Returns (text, came_from_cache)."""
     key = cache.text_key(url, language)
     cached = cache.read_text(key)
     if cached is not None:
         logger.info("Narration served from cache")
-        return cached
+        return cached, True
     text = content_agent.fetch_narration(url)
     cache.write_text(key, text)
-    return text
+    return text, False
 
 
 def _synthesize_and_store(
@@ -118,11 +161,13 @@ def _synthesize_and_store(
     next to the synthesis rather than four indents deep inside a try block.
     """
     chunks = audio.chunk_text(text)
+    job.chunks_total = len(chunks)
     logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), voice)
 
     span = 1 - _FETCH_SHARE - _ENCODE_SHARE
 
     def report(done: int, total: int) -> None:
+        job.chunks_done = done
         job.stage = STAGES["synthesizing"].format(done=done, total=total)
         job.progress = _FETCH_SHARE + span * done / total
 
@@ -151,24 +196,23 @@ def _synthesize_and_store(
     store.save_audio(audio_id, mp3)
     try:
         duration = encode.duration_seconds(wav)
-        store.save_meta(
-            store.Episode(
-                key=audio_id,
-                url=url,
-                host=_host(url),
-                title=_title_from_url(url),
-                created=datetime.date.today().isoformat(),
-                voice=voice,
-                language=language,
-                chars=len(text),
-                words=len(text.split()),
-                duration=duration,
-                size_bytes=len(mp3),
-                cost_eur=pricing.actual_total_eur(duration, len(text)),
-                peaks=encode.peaks(wav),
-                chunk_seconds=chunk_seconds,
-            )
+        episode = store.Episode(
+            key=audio_id,
+            url=url,
+            host=_host(url),
+            title=_title_from_url(url),
+            created=datetime.date.today().isoformat(),
+            voice=voice,
+            language=language,
+            chars=len(text),
+            words=len(text.split()),
+            duration=duration,
+            size_bytes=len(mp3),
+            cost_eur=pricing.actual_total_eur(duration, len(text)),
+            peaks=encode.peaks(wav),
+            chunk_seconds=chunk_seconds,
         )
+        store.save_meta(episode)
     except BaseException:
         # BaseException on purpose: a shutdown signal is exactly the case worth
         # cleaning up after. Half an episode must not survive the failure that
@@ -176,6 +220,7 @@ def _synthesize_and_store(
         # same reason — it can fail too, and the MP3 is already on disk.
         store.delete(audio_id)
         raise
+    job.cost_eur = episode.cost_eur  # measured, replacing run()'s estimate
     cache.clear_chunks(audio_id)
 
 
@@ -185,28 +230,49 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         job.state = "running"
         job.stage = STAGES["fetching"]
         job.progress = 0.0
+        job.started = time.monotonic()
+        job.title = _title_from_url(url)  # known before the fetch
+        job.host = _host(url)
 
-        text = _narration(url, language)
+        text, from_cache = _narration(url, language)
         job.text = text
+        job.text_from_cache = from_cache
+        job.chars = len(text)
+        job.words = len(text.split())
+        # An estimate until the audio exists; _synthesize_and_store replaces it
+        # with the measured figure.
+        job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
 
         audio_id = store.audio_key(url, voice, language)
         # is_complete, not has_audio: a stored episode is both halves, and what
         # counts as complete is the store's business. See store.is_complete.
         if not store.is_complete(audio_id):
             _synthesize_and_store(job, url, voice, language, text, audio_id)
+        else:
+            # A cached run still needs real numbers to show.
+            episode = store.load_meta(audio_id)
+            if episode is not None:
+                job.cost_eur = episode.cost_eur
+                job.chunks_total = len(episode.chunk_seconds)
+                job.chunks_done = job.chunks_total
 
         job.audio_id = audio_id
         job.stage = STAGES["done"]
         job.progress = 1.0
         job.state = "done"
+        job.finished = time.monotonic()
     except errors.PipelineError as exc:
         logger.warning("Job %s failed: %s", job.id, exc)
         job.error = str(exc)
+        job.error_kind = _ERROR_KINDS.get(str(exc), "synthesis")
         job.state = "error"
+        job.finished = time.monotonic()
     except Exception:  # nothing may escape into the thread
         logger.exception("Job %s crashed", job.id)
         job.error = errors.SYNTHESIS_FAILED
+        job.error_kind = "synthesis"
         job.state = "error"
+        job.finished = time.monotonic()
 
 
 def start(url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> Job:

@@ -122,6 +122,92 @@ def test_snapshot_omits_fields_that_are_not_set():
     assert "error" not in payload
 
 
+def test_snapshot_carries_the_article_identity_immediately(stub_pipeline):
+    job = jobs.create()
+    jobs.run(job, "https://martinfowler.com/articles/exploring-gen-ai.html", "Iapetus")
+    payload = jobs.snapshot(job)
+    assert payload["title"] == "Exploring Gen Ai"
+    assert payload["host"] == "martinfowler.com"
+
+
+def test_snapshot_counts_the_narration(stub_pipeline):
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    payload = jobs.snapshot(job)
+    assert payload["chars"] == len("Erster Absatz.\n\nZweiter Absatz.")
+    assert payload["words"] == 4
+
+
+def test_snapshot_reports_chunk_counts_not_just_a_sentence(stub_pipeline):
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    payload = jobs.snapshot(job)
+    assert payload["chunks_total"] == 1
+    assert payload["chunks_done"] == 1
+
+
+def test_a_second_run_reports_the_text_came_from_cache(stub_pipeline):
+    jobs.run(jobs.create(), "https://example.com/a", "Iapetus")
+    second = jobs.create()
+    jobs.run(second, "https://example.com/a", "Umbriel")
+    assert jobs.snapshot(second)["text_from_cache"] is True
+
+
+def test_a_first_run_reports_the_text_was_fetched(stub_pipeline):
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    assert jobs.snapshot(job)["text_from_cache"] is False
+
+
+def test_a_finished_job_reports_elapsed_time_and_a_cost(stub_pipeline):
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    payload = jobs.snapshot(job)
+    assert payload["elapsed"] >= 0.0
+    assert payload["cost_eur"] > 0.0
+
+
+def test_each_failure_reports_a_kind_the_ui_can_branch_on(monkeypatch):
+    cases = {
+        errors.RETRIEVAL_FAILED: "retrieval",
+        errors.AUTH_EXPIRED: "auth",
+        errors.SYNTHESIS_FAILED: "synthesis",
+    }
+    for message, expected in cases.items():
+        def boom(url, _m=message):
+            raise errors.PipelineError(_m)
+
+        monkeypatch.setattr(jobs.content_agent, "fetch_narration", boom)
+        job = jobs.create()
+        jobs.run(job, "https://example.com/a", "Iapetus")
+        payload = jobs.snapshot(job)
+        assert payload["error"] == message
+        assert payload["error_kind"] == expected
+
+
+def test_a_retrieval_failure_costs_nothing(monkeypatch):
+    def boom(url):
+        raise errors.PipelineError(errors.RETRIEVAL_FAILED)
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", boom)
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    # Nothing was generated, so the card must be able to say "keine Kosten".
+    assert jobs.snapshot(job)["cost_eur"] == 0.0
+
+
+def test_a_pending_job_snapshot_has_every_key_the_ui_reads():
+    # The frontend renders from one shape; missing keys would be a crash there,
+    # not a blank field.
+    payload = jobs.snapshot(jobs.create())
+    for key in (
+        "state", "stage", "progress", "words", "chars", "chunks_done",
+        "chunks_total", "text_from_cache", "title", "host", "elapsed",
+        "cost_eur",
+    ):
+        assert key in payload, key
+
+
 def test_start_runs_the_job_in_the_background(stub_pipeline):
     job = jobs.start("https://example.com/a", "Iapetus")
     for _ in range(100):
