@@ -4,13 +4,8 @@ import time
 
 import pytest
 
-from backend import cache, config, errors, tts_agent
-
-
-@pytest.fixture(autouse=True)
-def temporary_cache(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(config, "CHUNK_DIR", tmp_path / "chunks")
+from backend import cache, errors, tts_agent
+from tests.conftest import fake_http_response
 
 
 def test_request_body_matches_the_verified_api_shape():
@@ -35,40 +30,19 @@ def test_style_prompt_is_identical_for_every_chunk():
 
 
 def test_rate_limit_becomes_a_transient_error(monkeypatch):
-    class Busy:
-        status_code = 429
-
-        def raise_for_status(self):
-            raise AssertionError("should not be reached")
-
-    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Busy())
+    monkeypatch.setattr(
+        tts_agent.requests, "post", lambda *a, **k: fake_http_response(429)
+    )
     with pytest.raises(errors.TransientError):
         tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
 
 
 def test_server_error_becomes_a_transient_error(monkeypatch):
-    class Broken:
-        status_code = 503
-
-        def raise_for_status(self):
-            raise AssertionError("should not be reached")
-
-    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Broken())
+    monkeypatch.setattr(
+        tts_agent.requests, "post", lambda *a, **k: fake_http_response(503)
+    )
     with pytest.raises(errors.TransientError):
         tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
-
-
-def test_unauthorized_is_permanent_not_transient(monkeypatch):
-    class Denied:
-        status_code = 401
-
-        def raise_for_status(self):
-            raise AssertionError("should not be reached")
-
-    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Denied())
-    with pytest.raises(errors.PipelineError) as caught:
-        tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
-    assert str(caught.value) == errors.AUTH_EXPIRED
 
 
 def test_results_keep_their_original_order_despite_arrival_order():
@@ -158,31 +132,23 @@ def test_expired_credentials_are_not_retried_and_say_what_to_run():
 
 
 def test_synthesize_chunk_decodes_the_base64_payload(monkeypatch):
-    class FakeResponse:
-        status_code = 200
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"audioContent": base64.b64encode(b"RIFFdata").decode()}
-
-    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: FakeResponse())
+    payload = base64.b64encode(b"RIFFdata").decode()
+    monkeypatch.setattr(
+        tts_agent.requests,
+        "post",
+        lambda *a, **k: fake_http_response(audio_content=payload),
+    )
     assert tts_agent.synthesize_chunk("Guten Tag.", "Iapetus", "token") == b"RIFFdata"
 
 
 def test_synthesize_chunk_turns_401_into_the_auth_message(monkeypatch):
-    class Unauthorised:
-        status_code = 401
-        text = "UNAUTHENTICATED"
-
-        def raise_for_status(self):
-            raise RuntimeError("401")
-
-        def json(self):
-            return {}
-
-    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Unauthorised())
+    # A 401 is permanent, not transient, and it must be classified from the
+    # status code alone: the fake's raise_for_status raises AssertionError, so
+    # reaching it fails the test rather than quietly producing the right message
+    # by the wrong route.
+    monkeypatch.setattr(
+        tts_agent.requests, "post", lambda *a, **k: fake_http_response(401)
+    )
     with pytest.raises(errors.PipelineError) as excinfo:
         tts_agent.synthesize_chunk("Guten Tag.", "Iapetus", "token")
     assert str(excinfo.value) == errors.AUTH_EXPIRED
@@ -203,6 +169,10 @@ def test_a_transient_failure_is_retried_after_a_wait():
     )
     assert result == [b"audio"]
     assert len(attempts) == 3
+    # The point of the name: it waits *between* attempts, one wait per retry,
+    # and does not hammer the API back-to-back.
+    assert len(waits) == len(attempts) - 1
+    assert all(wait > 0 for wait in waits)
 
 
 def test_backoff_grows_rather_than_hammering():
@@ -211,7 +181,7 @@ def test_backoff_grows_rather_than_hammering():
     def always_busy(text, voice, token, language=None):
         raise errors.TransientError("HTTP 429")
 
-    with pytest.raises(errors.PipelineError):
+    with pytest.raises(errors.PipelineError) as caught:
         tts_agent.synthesize_all(
             ["Ein Satz."], "Iapetus", synth=always_busy, sleep=waits.append
         )
@@ -220,32 +190,8 @@ def test_backoff_grows_rather_than_hammering():
     assert waits == sorted(waits)
     assert waits[-1] > waits[0]
     assert len(waits) == tts_agent._MAX_ATTEMPTS - 1
-
-
-def test_giving_up_reports_a_user_facing_error():
-    def always_busy(text, voice, token, language=None):
-        raise errors.TransientError("HTTP 503")
-
-    with pytest.raises(errors.PipelineError) as caught:
-        tts_agent.synthesize_all(
-            ["Ein Satz."], "Iapetus", synth=always_busy, sleep=lambda s: None
-        )
+    # And what the user is finally told, once the backoff is exhausted.
     assert str(caught.value) == errors.SYNTHESIS_FAILED
-
-
-def test_auth_failure_is_not_retried():
-    attempts = []
-
-    def expired(text, voice, token, language=None):
-        attempts.append(text)
-        raise errors.PipelineError(errors.AUTH_EXPIRED)
-
-    with pytest.raises(errors.PipelineError) as caught:
-        tts_agent.synthesize_all(
-            ["Ein Satz."], "Iapetus", synth=expired, sleep=lambda s: None
-        )
-    assert str(caught.value) == errors.AUTH_EXPIRED
-    assert len(attempts) == 1  # retrying expired credentials is pointless
 
 
 def test_a_synthesized_chunk_is_cached():
@@ -307,16 +253,9 @@ def test_an_empty_chunk_aborts_rather_than_shortening_the_episode():
 
 
 def test_a_200_carrying_no_audio_is_transient_not_stored_as_silence(monkeypatch):
-    class Empty:
-        status_code = 200
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"audioContent": ""}
-
-    monkeypatch.setattr(tts_agent.requests, "post", lambda *a, **k: Empty())
+    monkeypatch.setattr(
+        tts_agent.requests, "post", lambda *a, **k: fake_http_response(audio_content="")
+    )
     with pytest.raises(errors.TransientError):
         tts_agent.synthesize_chunk("Guten Tag.", "Iapetus", "token")
 
@@ -343,28 +282,6 @@ def test_the_cache_is_keyed_per_voice():
     assert tts_agent.synthesize_all(["Ein Satz."], "Umbriel", synth=counting) == [
         b"umbriel"
     ]
-
-
-def test_chunks_are_still_returned_in_original_order():
-    order = ["Eins.", "Zwei.", "Drei.", "Vier.", "Fünf."]
-
-    def echo(text, voice, token, language=None):
-        return text.encode("utf-8")
-
-    result = tts_agent.synthesize_all(order, "Iapetus", synth=echo)
-    assert result == [t.encode("utf-8") for t in order]
-
-
-def test_progress_is_reported_once_per_chunk():
-    seen = []
-
-    def echo(text, voice, token, language=None):
-        return b"audio"
-
-    tts_agent.synthesize_all(
-        ["A.", "B.", "C."], "Iapetus", synth=echo, on_progress=lambda d, t: seen.append((d, t))
-    )
-    assert sorted(seen) == [(1, 3), (2, 3), (3, 3)]
 
 
 def test_no_chunks_means_no_work():

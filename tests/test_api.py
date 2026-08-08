@@ -1,12 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import cache, jobs, main
+from backend import jobs, main
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(cache.config, "CACHE_DIR", tmp_path)
+def client():
     return TestClient(main.app)
 
 
@@ -66,21 +65,15 @@ def test_status_of_an_unknown_job_is_404(client):
     assert client.get("/status/nope").status_code == 404
 
 
-def test_audio_endpoint_serves_mp3(client, tmp_path, monkeypatch):
-    from backend import config, store
+def test_audio_endpoint_serves_mp3(client):
+    from backend import store
 
-    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
     store.save_audio("0123456789abcdef", b"fake mp3 bytes")
 
     response = client.get("/audio/0123456789abcdef")
     assert response.status_code == 200
     assert response.headers["content-type"] == "audio/mpeg"
     assert response.content == b"fake mp3 bytes"
-
-
-def test_audio_endpoint_still_rejects_path_traversal(client):
-    response = client.get("/audio/..%2F..%2Fetc%2Fpasswd")
-    assert response.status_code in (400, 404)
 
 
 @pytest.mark.parametrize("bad_id", ["XYZ", "0" * 17, "0" * 15, "not-a-hex-key", "%2e%2e"])
@@ -95,6 +88,10 @@ def test_an_invalid_audio_id_is_refused_by_the_guard_itself(client, bad_id):
 def test_a_file_outside_the_cache_directory_is_never_served(client, tmp_path, monkeypatch):
     from backend import config
 
+    # Deliberately narrower than conftest's fixture, which points CACHE_DIR at
+    # tmp_path itself. The secret has to sit *outside* the cache directory for
+    # `../secret` to be a real escape; with CACHE_DIR == tmp_path the traversal
+    # would land above tmp_path, find nothing, and pass for the wrong reason.
     monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
     secret = tmp_path / "secret.mp3"
     secret.write_bytes(b"not yours")
@@ -103,14 +100,6 @@ def test_a_file_outside_the_cache_directory_is_never_served(client, tmp_path, mo
         response = client.get(f"/audio/{attempt}")
         assert response.status_code in (400, 404)
         assert b"not yours" not in response.content
-
-
-def test_audio_endpoint_404s_on_an_unknown_key(client, tmp_path, monkeypatch):
-    from backend import config
-
-    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
-    response = client.get("/audio/0123456789abcdef")
-    assert response.status_code == 404
 
 
 def test_missing_audio_is_404(client):

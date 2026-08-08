@@ -5,13 +5,6 @@ import pytest
 from backend import cache, config
 
 
-@pytest.fixture(autouse=True)
-def temporary_cache(tmp_path, monkeypatch):
-    """Never touch the real cache directory from a test."""
-    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(config, "CHUNK_DIR", tmp_path / "chunks")
-
-
 def test_text_key_is_sixteen_hex_characters():
     key = cache.text_key("https://example.com/a", "de")
     assert len(key) == 16
@@ -93,7 +86,8 @@ def test_an_interrupted_chunk_write_leaves_no_half_chunk(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         cache.write_chunk(key, b"\x01\x02" * 4096)
 
-    # No monkeypatch.undo() here: it would also revert the CACHE_DIR fixture and
+    # No monkeypatch.undo() here: it would also revert conftest's CACHE_DIR
+    # fixture and
     # the assertions below would look in the real cache directory and pass for
     # the wrong reason. read_chunk only reads, and reading is not patched.
     assert cache.read_chunk(key) is None

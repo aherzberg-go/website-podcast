@@ -1,26 +1,7 @@
-import io
-import math
-import wave
-
 import pytest
 
 from backend import config, encode, errors
-
-
-def make_wav(seconds: float, amplitude: int = 12_000) -> bytes:
-    """A sine tone as a LINEAR16 mono WAV, matching what Cloud TTS returns."""
-    frames = int(config.SAMPLE_RATE * seconds)
-    samples = bytearray()
-    for i in range(frames):
-        value = int(amplitude * math.sin(2 * math.pi * 220 * i / config.SAMPLE_RATE))
-        samples += value.to_bytes(2, "little", signed=True)
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as writer:
-        writer.setnchannels(1)
-        writer.setsampwidth(2)
-        writer.setframerate(config.SAMPLE_RATE)
-        writer.writeframes(bytes(samples))
-    return buffer.getvalue()
+from tests.conftest import make_wav
 
 
 def test_duration_is_read_from_the_header():
@@ -68,21 +49,9 @@ def test_peaks_of_a_realistic_narration_envelope_are_not_a_flat_block():
     # too wide, and a too-wide epsilon collapses real narration — whose
     # loudest-to-quietest spread is a few tens of percent, not 10x — into
     # exactly the solid block the stretch exists to prevent.
-    rate = config.SAMPLE_RATE
-    total = rate * 8
-    samples = bytearray()
-    for i in range(total):
-        envelope = 10_500 + 1_500 * math.sin(2 * math.pi * 3 * i / total)
-        value = int(envelope * math.sin(2 * math.pi * 190 * i / rate))
-        samples += value.to_bytes(2, "little", signed=True)
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as writer:
-        writer.setnchannels(1)
-        writer.setsampwidth(2)
-        writer.setframerate(rate)
-        writer.writeframes(bytes(samples))
+    narration = make_wav(8.0, amplitude=10_500, swell=1_500, hertz=190)
 
-    values = encode.peaks(buffer.getvalue())
+    values = encode.peaks(narration)
     assert len(set(values)) > 1, "real narration must not render as one flat bar"
     assert max(values) - min(values) > 50  # and the contrast must be legible
 

@@ -2,12 +2,7 @@ import json
 
 import pytest
 
-from backend import config, store
-
-
-@pytest.fixture(autouse=True)
-def temporary_store(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
+from backend import store
 
 
 def an_episode(**overrides) -> store.Episode:
@@ -155,7 +150,8 @@ def test_an_interrupted_audio_write_leaves_no_truncated_episode(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         store.save_audio("0123456789abcdef", b"ID3" + b"\x00" * 4096)
 
-    # No monkeypatch.undo() here: it would also revert the CACHE_DIR fixture and
+    # No monkeypatch.undo() here: it would also revert conftest's CACHE_DIR
+    # fixture and
     # the assertions below would look in the real cache directory and pass for
     # the wrong reason. Neither exists() nor glob() is patched.
     assert not store.has_audio("0123456789abcdef")

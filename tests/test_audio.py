@@ -1,9 +1,8 @@
 import io
 import wave
 
-import pytest
-
 from backend import audio
+from tests.conftest import make_wav
 
 
 def encoded_size(text: str) -> int:
@@ -66,17 +65,6 @@ def test_realistic_german_article_never_exceeds_the_api_limit():
     chunks = audio.chunk_text(text)
     assert all(encoded_size(c) <= 3800 for c in chunks)
     assert len(chunks) >= 2
-
-
-def make_wav(seconds: float, sample_rate: int = 24000, value: int = 0) -> bytes:
-    frames = int(seconds * sample_rate)
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as writer:
-        writer.setnchannels(1)
-        writer.setsampwidth(2)
-        writer.setframerate(sample_rate)
-        writer.writeframes(value.to_bytes(2, "little", signed=True) * frames)
-    return buffer.getvalue()
 
 
 def read_wav(blob: bytes):

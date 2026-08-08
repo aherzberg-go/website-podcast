@@ -3,15 +3,7 @@ import time
 import pytest
 
 from backend import cache, config, errors, jobs, store
-
-
-@pytest.fixture(autouse=True)
-def temporary_cache_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(cache.config, "CACHE_DIR", tmp_path)
-    # Without this the chunk cache writes into the real backend/cache/chunks
-    # and tests start seeing each other's audio.
-    monkeypatch.setattr(cache.config, "CHUNK_DIR", tmp_path / "chunks")
-    return tmp_path
+from tests.conftest import make_wav, wav_saying
 
 
 @pytest.fixture
@@ -30,7 +22,7 @@ def stub_pipeline(monkeypatch):
         for index in range(len(chunks)):
             if on_progress:
                 on_progress(index + 1, len(chunks))
-        return [_wav_saying(f"{voice}-{i}") for i in range(len(chunks))]
+        return [wav_saying(f"{voice}-{i}") for i in range(len(chunks))]
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", fake_fetch)
     monkeypatch.setattr(jobs.tts_agent, "synthesize_all", fake_synth)
@@ -40,25 +32,6 @@ def stub_pipeline(monkeypatch):
     # switching voices still produces different bytes.
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda wav: b"mp3:" + wav[:64])
     return calls
-
-
-def _wav_saying(marker: str) -> bytes:
-    """A tenth of a second of quiet noise, distinct per marker."""
-    import io
-    import wave
-
-    seed = sum(marker.encode()) % 90 + 10
-    frames = config.SAMPLE_RATE // 10
-    samples = b"".join(
-        ((i * seed) % 3000).to_bytes(2, "little", signed=True) for i in range(frames)
-    )
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as writer:
-        writer.setnchannels(1)
-        writer.setsampwidth(2)
-        writer.setframerate(config.SAMPLE_RATE)
-        writer.writeframes(samples)
-    return buffer.getvalue()
 
 
 def test_a_new_job_starts_pending():
@@ -174,7 +147,7 @@ def test_host_is_extracted_from_the_url():
 
 
 def test_a_finished_job_writes_a_metadata_record(monkeypatch):
-    wav = _one_second_of_wav()
+    wav = make_wav(1.0, value=0)
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [wav]
@@ -205,7 +178,7 @@ def test_a_finished_job_writes_a_metadata_record(monkeypatch):
 def test_a_finished_job_stores_mp3_not_wav(monkeypatch):
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
     monkeypatch.setattr(
-        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
 
@@ -221,7 +194,7 @@ def test_scratch_chunks_are_cleared_once_the_episode_is_stored(monkeypatch):
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
     monkeypatch.setattr(
-        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
     # Chunk scratch is filed under the episode it belongs to.
@@ -264,7 +237,7 @@ def test_one_job_finishing_does_not_destroy_another_jobs_paid_for_scratch(monkey
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
     monkeypatch.setattr(
-        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
 
@@ -283,7 +256,7 @@ def test_an_mp3_without_its_metadata_record_is_rebuilt(monkeypatch):
     # invisible to the library, while the job still reports success.
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
     monkeypatch.setattr(
-        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
 
@@ -302,7 +275,7 @@ def test_an_mp3_without_its_metadata_record_is_rebuilt(monkeypatch):
 def test_a_failure_writing_metadata_leaves_no_orphan_mp3(monkeypatch):
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
     monkeypatch.setattr(
-        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
     monkeypatch.setattr(
@@ -323,7 +296,7 @@ def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
     monkeypatch.setattr(
-        jobs.tts_agent, "synthesize_all", lambda *a, **k: [_one_second_of_wav()]
+        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
 
     def broken(data):
@@ -339,16 +312,3 @@ def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):
     key = store.audio_key("https://example.com/a", "Iapetus", "de")
     assert not store.has_audio(key)
     assert store.load_meta(key) is None
-
-
-def _one_second_of_wav() -> bytes:
-    import io
-    import wave
-
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as writer:
-        writer.setnchannels(1)
-        writer.setsampwidth(2)
-        writer.setframerate(config.SAMPLE_RATE)
-        writer.writeframes(b"\x00\x00" * config.SAMPLE_RATE)
-    return buffer.getvalue()
