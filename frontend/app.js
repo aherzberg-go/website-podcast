@@ -56,4 +56,177 @@ function route() {
 
 window.addEventListener('hashchange', route);
 
+/* ---------- API ---------------------------------------------------------- */
+
+const POLL_MS = 1000;
+const JOB_KEY = 'url-zu-podcast:job';
+const OFFLINE = 'Server not reachable. Is it still running?';
+
+let currentJobId = null;
+let pollTimer = null;
+
+async function postJson(path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    // fetch only rejects when the request never reached the server, so this
+    // is always "the server is down", never a rejected request.
+    throw new Error(OFFLINE);
+  }
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || 'Request rejected.');
+  return payload;
+}
+
+/* ---------- German formatting -------------------------------------------- */
+
+const euro = (n) =>
+  n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+
+function duration(seconds) {
+  const total = Math.round(seconds);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m ? `${m} min ${s} s` : `${s} s`;
+}
+
+/* ---------- form state --------------------------------------------------- */
+
+function setBusy(busy) {
+  $('#start').disabled = busy;
+  $('#url').disabled = busy;
+  $$('#voice input').forEach((radio) => { radio.disabled = busy; });
+  // #language stays disabled either way until Phase 3.
+}
+
+function showFormError(message) {
+  const line = $('#voice-error');
+  line.textContent = message || '';
+  line.hidden = !message;
+}
+
+/* The job card is rebuilt from scratch on every poll, so it cannot itself be
+   the live region — a screen reader would re-read the whole card each second.
+   This one-line summary is, and it only changes when the wording does. */
+function announce(message) {
+  const line = $('#job-status');
+  if (line.textContent !== message) line.textContent = message;
+}
+
+/* ---------- starting a job ----------------------------------------------- */
+
+async function start() {
+  const url = $('#url').value.trim();
+  if (!url) { $('#url').focus(); return; }
+
+  showFormError('');
+  $('#url').classList.remove('is-error');
+  setBusy(true);
+  renderJob({ state: 'pending', progress: 0 });
+
+  const voice = $('#voice input:checked').value;
+  let payload;
+  try {
+    payload = await postJson('/process', { url, voice });
+  } catch (err) {
+    setBusy(false);
+    // A 400 from /process is a validation problem with the form, not a job
+    // failure — it gets the inline line, not the error card.
+    $('#job-slot').replaceChildren();
+    announce('');
+    $('#url').classList.add('is-error');
+    showFormError(err.message);
+    return;
+  }
+
+  attach(payload.job_id);
+}
+
+function attach(jobId) {
+  currentJobId = jobId;
+  sessionStorage.setItem(JOB_KEY, jobId);
+  clearInterval(pollTimer);
+  pollTimer = setInterval(poll, POLL_MS);
+  poll();
+}
+
+function release() {
+  clearInterval(pollTimer);
+  pollTimer = null;
+  currentJobId = null;
+  sessionStorage.removeItem(JOB_KEY);
+}
+
+async function poll() {
+  if (!currentJobId) return;
+  let job;
+  try {
+    const response = await fetch(`/status/${currentJobId}`);
+    if (response.status === 404) {
+      // The server restarted, or this job predates it. Nothing to reattach to.
+      release();
+      setBusy(false);
+      $('#job-slot').replaceChildren();
+      announce('');
+      return;
+    }
+    job = await response.json();
+  } catch (err) {
+    release();
+    setBusy(false);
+    renderJob({
+      state: 'error', error: OFFLINE,
+      error_kind: 'synthesis', progress: 0,
+    });
+    return;
+  }
+
+  renderJob(job);
+  renderArticle(job);
+
+  if (job.state === 'done' || job.state === 'error') {
+    release();
+    setBusy(false);
+  }
+}
+
+/* A job survives a reload server-side; reattach instead of losing it. */
+function restoreJob() {
+  const saved = sessionStorage.getItem(JOB_KEY);
+  if (saved) { setBusy(true); attach(saved); }
+}
+
+/* ---------- the narration preview ---------------------------------------- */
+
+/* The narration arrives before the audio does (job.text is set at the end of
+   step A), so it shows during synthesis rather than waiting for "done". */
+function renderArticle(job) {
+  const box = $('#article');
+  if (!job.text) { box.hidden = true; return; }
+  $('#article-title').textContent = job.title || '';
+  $('#article-host').textContent = job.host || '';
+  // First paragraph only — the full transcript belongs to the player.
+  $('#article-text').textContent = job.text.split(/\n\s*\n/)[0] || '';
+  box.hidden = false;
+}
+
+/* ---------- the job card (placeholder — replaced in the next commit) ------ */
+
+function renderJob(job) {
+  $('#job-slot').textContent = `${job.state} — ${job.stage || ''}`;
+}
+
+/* ---------- wire-up ------------------------------------------------------ */
+
+$('#start').addEventListener('click', start);
+$('#url').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') start();
+});
+
 route();
+restoreJob();
