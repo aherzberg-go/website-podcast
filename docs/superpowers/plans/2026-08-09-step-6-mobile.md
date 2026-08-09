@@ -2,7 +2,7 @@
 
 **Goal:** The app becomes usable on a phone. Navigation moves to a bottom tab bar, and a mini-player docks above it so an episode keeps playing while you move between screens — tap it to open the full player, tap its button to pause without leaving where you are.
 
-**Approach:** Almost everything is already in place. The entire 720px layout lives in `frontend/app.css` — type sizes, stacked controls, 44px targets, the reflowed player, the library row that folds its duration into the meta line — and both `.tabbar` and `.mini` are fully styled and waiting for markup. Step 5 put what is playing into one module-level object with a subscription, so the mini-player is a third subscriber alongside the library row and the player screen. This step is therefore markup, one router widening, a third subscriber, and three small CSS additions.
+**Approach:** Almost everything is already in place. The entire 720px layout lives in `frontend/app.css` — type sizes, stacked controls, 44px targets, the reflowed player, the library row that folds its duration into the meta line — and both `.tabbar` and `.mini` are fully styled and waiting for markup. Step 5 put what is playing into one module-level object with a subscription, so the mini-player is a third subscriber alongside the library row and the player screen. This step is therefore markup, one router widening, a third subscriber, and a handful of small CSS additions.
 
 **Tech stack:** Plain HTML, CSS and vanilla ES2022. No framework, no build step, no new dependencies. No backend work at all.
 
@@ -311,28 +311,35 @@ At 390px, against turn `2` of the canvas and `3h` for the states:
 - **The library** (`2d`): rows keep their shape, the right-hand duration column is gone and the duration appears in the meta line instead — that comes from `.ep-meta[data-dur]::after`, so confirm the rows actually set `data-dur`.
 - **An empty library** (`3d` at this width): the ghost outlines at 56px.
 
-- [ ] **Step 2: Fix the library's missing duration — this one is already broken**
+- [ ] **Step 2: Fix the library row, which runs out of width at 375px**
 
-Verified before this plan was written: `app.css` line 416 reads
-`.ep-meta[data-dur]::after { content: " · " attr(data-dur); }`, and **nothing in
-`app.js` ever sets `data-dur`.** The mobile rule hides the right-hand duration
-column (`.ep-dur { display: none }`) and expects the figure to reappear in the
-meta line from that attribute. So today, below 720px, every library row silently
-loses its duration — the CSS is correct, the markup never met it, and neither
-half complains.
+Measured in the browser at 375px, on a real episode: the row is 340px wide, the
+title needs 191px, and it gets **123px** — so titles are cut off after two or
+three words. The width goes to a 63px language tag and a 44px delete button
+sitting beside a 44px play button.
 
-The row is built at `frontend/app.js:1212` (`const meta = el('div', 'ep-meta', …)`)
-and the column it should mirror at line 1222 (`row.append(el('span', 'ep-dur', length))`).
-Set the attribute from the same `length` value the column uses, so the two cannot
-drift:
+The design already answers this and it was half-implemented. The handoff's
+"Responsive behavior" section says the library row should "drop the right-hand
+duration column — voice, duration **and language** fold into the 11px meta line",
+and canvas `2d` shows a row reading `martinfowler.com · 12:41 · Deutsch`. Only the
+duration was folded in; the language is still a tag taking its own column.
 
-```javascript
-  meta.dataset.dur = length;
-```
+Two changes, both in the mobile block of `app.css`:
 
-This is worth doing even though it is a one-liner, because it is the exact class
-of failure `CLAUDE.md` warns about: a class in `app.css` and the markup that
-feeds it disagreeing, with no error anywhere.
+1. **Fold the language in, the way the duration already is.** The duration works
+   through `.ep-meta[data-dur]::after { content: " · " attr(data-dur) }`, fed by
+   `meta.dataset.dur = length` in `episodeRow`. Do the same for the language:
+   set a second attribute where the row is built, hide `.ep .tag` inside the
+   breakpoint, and append it from the attribute. One value, one place, so the tag
+   and the text cannot disagree.
+2. **Take the delete button out of the row on mobile.** It is not in the design at
+   all — it was added in the previous step — and at this width it costs 44px that
+   the title needs. Hide it inside the breakpoint and rely on the player screen,
+   which has room, for deleting. Check the player actually offers it; if it does
+   not, add it there rather than keeping the row cramped.
+
+Freeing both returns roughly 130px to the title, which is more than the 191px it
+wants at this length — so titles stop being cut off for anything of normal length.
 
 - [ ] **Step 3: Check nothing scrolls sideways**
 
@@ -376,7 +383,7 @@ git commit -m "fix: what the walk through 390px turned up"
 - [ ] Content is never hidden behind the pill or the tab bar
 - [ ] Deleting or stopping the playing episode removes the pill
 - [ ] No screen scrolls sideways at 390px, including with a long title or a long word in the transcript
-- [ ] The library's duration appears in the meta line on mobile — it does not today
+- [ ] At 375px a library row shows its full title, with voice, duration and language in the meta line and no separate tag
 - [ ] On the phone: background playback works, the lock screen names the episode, and the tab bar clears the home indicator
 - [ ] `frontend/styles.css` is untouched
 
