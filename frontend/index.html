@@ -120,6 +120,41 @@
     <p class="note form-error" id="audio-error" role="alert" hidden></p>
   </div>
 
+  <!-- 3c: the spend is approved before any speech is bought. Outside every
+       section for the same reason as the audio element above — a screen switch
+       must not take it out of the document. Every number is filled by app.js;
+       none of the canvas's example amounts are baked in here. -->
+  <div class="dialog-backdrop" id="approve" hidden
+       role="dialog" aria-modal="true" aria-labelledby="approve-title">
+    <div class="dialog">
+      <h2 class="dialog-title" id="approve-title"></h2>
+      <div class="dialog-body">
+        <p class="approve-lede" id="approve-lede"></p>
+        <div class="cost">
+          <div class="cost-row">
+            <span>Text (Cache-Treffer)</span>
+            <span class="cost-free">0,00 €</span>
+          </div>
+          <div class="cost-row">
+            <span id="approve-voice"></span>
+            <span class="cost-amount" id="approve-amount"></span>
+          </div>
+        </div>
+        <!-- The wording is one flex child, not three: .approve-mute is a flex
+             row with a gap, and bare text runs either side of the amount would
+             each become an item and pick the gap up as extra word spacing. -->
+        <label class="approve-mute">
+          <input type="checkbox" id="approve-mute">
+          <span>Unter <span id="approve-threshold"></span> nicht mehr fragen</span>
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" id="approve-cancel">Abbrechen</button>
+        <button class="btn btn-primary" id="approve-go">Synthetisieren</button>
+      </div>
+    </div>
+  </div>
+
 </div>
 <script src="/static/app.js"></script>
 </body>

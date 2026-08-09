@@ -159,6 +159,47 @@
 .tag-error { background: var(--app-error-tint); color: var(--app-error-ink); }
 .input.is-error { border-color: var(--app-error); }
 
+/* ---------- 3c: the cost approval dialog ---------- */
+
+/* styles.css owns .dialog-backdrop, .dialog, .dialog-title, .dialog-body and
+   .dialog-actions. Only the breakdown block and the two lines around it are
+   this app's, so that is all there is here. */
+
+/* `hidden` alone does not hide this one. The browser's own [hidden] rule is
+   display:none at the lowest possible specificity, and .dialog-backdrop sets
+   display:grid — so without this the dialog is on screen permanently, over
+   every screen, and the page looks frozen. */
+#approve[hidden] { display: none; }
+
+.approve-lede { margin: 0 0 var(--space-4); font-size: 14px; line-height: 1.7; }
+
+.cost {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-100);
+  font-size: 13px;
+}
+.cost-row { display: flex; justify-content: space-between; gap: var(--space-3); }
+/* Tabular figures on the amounts only: the labels are prose. */
+.cost-amount { font-variant-numeric: tabular-nums; }
+.cost-free { color: var(--color-accent-2-700); }
+
+.approve-mute {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--space-4);
+  font-size: 13px;
+  color: var(--color-neutral-700);
+}
+
+/* The canvas gives both buttons a real hit area. Same floor as the job card's
+   actions, and it is what keeps them tappable at 390px. */
+#approve .dialog-actions .btn { min-height: 44px; }
+
 /* ---------- playback ---------- */
 
 /* The placeholder player, and the app's only <audio> element. It never moves:

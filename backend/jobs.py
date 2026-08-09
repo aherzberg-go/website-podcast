@@ -186,6 +186,12 @@ def snapshot(job: Job) -> dict:
         "chunks_done": job.chunks_done,
         "chunks_total": job.chunks_total,
         "text_from_cache": job.text_from_cache,
+        # Waiting for another article's synthesis to finish rather than doing
+        # anything. Said outright rather than left to be inferred: the gate now
+        # sits after the fetch, so a queued job has narration, a clock and a
+        # progress bar exactly like a working one, and the card would otherwise
+        # promise "Synthese wird vorbereitet" for however long the queue lasts.
+        "queued": job.state == "running" and job.waiting_since > 0,
         "cost_eur": job.cost_eur,
         "synthesis_eur": job.synthesis_eur,
         "elapsed": round(elapsed, 1),

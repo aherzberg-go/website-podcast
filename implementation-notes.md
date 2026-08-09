@@ -52,6 +52,24 @@ would have parked for the half-hour timeout. They now pass `confirm=False`
 explicitly, and `run_in_thread` defaults it off, so only the approval tests turn
 it on.
 
+**S4-5 — Moving the gate had made the "Wartet" card unreachable, and the plan
+did not notice.** The card decided a job was queued by inference — no narration,
+no chunks, a clock at zero. With the gate after the fetch, a queued job has all
+three, so a second article would have shown "Läuft · Synthese wird vorbereitet"
+for the whole wait. `/status` now says `queued` outright and the card reads that
+instead of inferring.
+
+**S4-6 — `hidden` does not hide the dialog on its own.** `.dialog-backdrop` sets
+`display: grid`, which outranks the browser's `[hidden] { display: none }`. Left
+alone the dialog would have been on screen permanently, over every screen, and
+the app would have looked frozen. One rule in `app.css` fixes it.
+
+**S4-7 — Escape is handled on the document, not on the dialog.** It has to work
+wherever focus is, including on nothing — which is where it lands after a click
+on the backdrop. Note the browser automation used for verification swallows
+Escape before the page sees it (Tab arrives, Escape does not), so the handler was
+verified by dispatching the same event rather than by pressing the key.
+
 **S4-2 — Two existing tests gated on the fetch, not the synthesis.**
 `test_a_second_job_waits_instead_of_running_alongside_the_first` and
 `test_the_clock_does_not_run_while_a_job_is_queued` both blocked the *first*

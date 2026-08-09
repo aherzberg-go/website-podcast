@@ -426,7 +426,8 @@ def test_a_pending_job_snapshot_has_every_key_the_ui_reads():
     for key in (
         "state", "stage", "progress", "words", "chars", "chunks_done",
         "chunks_total", "text_from_cache", "title", "host", "elapsed",
-        "cost_eur", "synthesis_eur", "has_text", "url", "voice", "language",
+        "cost_eur", "synthesis_eur", "queued", "has_text", "url", "voice",
+        "language",
     ):
         assert key in payload, key
 
@@ -934,3 +935,32 @@ def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):
     key = store.audio_key("https://example.com/a", "Iapetus", "de")
     assert not store.has_audio(key)
     assert store.load_meta(key) is None
+
+
+def test_a_job_waiting_at_the_gate_says_so_rather_than_leaving_it_to_be_guessed(
+    monkeypatch, stub_pipeline
+):
+    # The gate sits after the fetch, so a queued job has narration, a clock and
+    # a progress bar exactly like a working one. Without this flag the card
+    # would promise "Synthese wird vorbereitet" for the whole wait.
+    inside = threading.Event()
+    release = threading.Event()
+
+    def gated_synth(chunks, voice, language="de", **kwargs):
+        inside.set()
+        release.wait(5)
+        return [make_wav(1.0, value=0)]
+
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", gated_synth)
+    blocker = run_in_thread(jobs.create(), "https://example.com/slow")
+    assert inside.wait(5)
+    waiting = jobs.create()
+    waiter = run_in_thread(waiting, "https://example.com/queued")
+    time.sleep(0.3)
+
+    assert jobs.snapshot(waiting)["queued"] is True
+
+    release.set()
+    blocker.join(5)
+    waiter.join(5)
+    assert jobs.snapshot(waiting)["queued"] is False

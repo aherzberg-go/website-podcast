@@ -55,7 +55,14 @@ window.addEventListener('hashchange', route);
 
 const POLL_MS = 1000;
 const JOB_KEY = 'url-zu-podcast:job';
+// localStorage, not sessionStorage like the job id: a preference about what to
+// be asked has to outlive the tab it was set in.
+const THRESHOLD_KEY = 'url-zu-podcast:ask-above';
 const OFFLINE = 'Server not reachable. Is it still running?';
+
+// What ticking "Unter … nicht mehr fragen" stores. Below this the dialog stops
+// appearing and the job is approved by itself.
+const MUTE_BELOW = 0.25;
 
 let currentJobId = null;
 let pollTimer = null;
@@ -84,6 +91,21 @@ async function postJson(path, body) {
 // than using one, and the running card formats a euro amount every second.
 const EUR = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const euro = (n) => EUR.format(n);
+const COUNT = new Intl.NumberFormat('de-DE');
+const count = (n) => COUNT.format(n);
+
+// pricing.WORDS_PER_MINUTE — the same constant the backend estimates with, kept
+// here for the one sentence in the dialog that has to name a length. Same
+// arrangement as CONCURRENCY below.
+const WORDS_PER_MINUTE = 135;
+
+/* A span rather than a single number, because it is an estimate and a single
+   number reads as a promise. */
+function estimatedMinutes(words) {
+  const minutes = (words || 0) / WORDS_PER_MINUTE;
+  const low = Math.max(1, Math.floor(minutes));
+  return `${low}–${low + 1} Minuten`;
+}
 
 function duration(seconds) {
   const total = Math.round(seconds);
@@ -208,6 +230,9 @@ function release() {
   currentJobId = null;
   sessionStorage.removeItem(JOB_KEY);
   setBusy(false);
+  // Nothing left to answer. A job that vanished — a restarted server — must not
+  // leave a dialog on screen asking about it.
+  closeApproval();
 }
 
 async function poll() {
@@ -243,7 +268,11 @@ async function poll() {
   renderJob(job);
   renderArticle(job);
 
-  if (job.state === 'done' || job.state === 'error') release();
+  // `cancelled` too: it is an end state, and polling it forever would keep the
+  // deployed instance awake for nothing.
+  if (job.state === 'done' || job.state === 'error' || job.state === 'cancelled') {
+    release();
+  }
 }
 
 /* A job survives a reload server-side; reattach instead of losing it. */
@@ -251,6 +280,92 @@ function restoreJob() {
   const saved = sessionStorage.getItem(JOB_KEY);
   if (saved) { setBusy(true); attach(saved); }
 }
+
+/* ---------- approving the spend ------------------------------------------ */
+
+/* The backend always stops after the fetch when asked to, because the amount is
+   only known once the narration exists — so the decision about whether to *show*
+   the dialog is made here, where the user's preference lives. Below the stored
+   threshold the job is approved without anything appearing on screen. */
+
+function askAbove() {
+  const stored = Number(localStorage.getItem(THRESHOLD_KEY));
+  // Absent, empty or nonsense: always ask. Never the other way round.
+  return Number.isFinite(stored) && stored > 0 ? stored : 0;
+}
+
+// One answer per job. Guards a double click, and the auto-approve below the
+// threshold, which would otherwise fire again on every poll.
+let answeredJobId = null;
+
+function openApproval(job) {
+  // Already on screen, or already answered: the poll runs once a second and
+  // would otherwise rebuild the dialog under the user and throw focus back to
+  // the button each time.
+  if (!$('#approve').hidden) return;
+  if (currentJobId !== null && answeredJobId === currentJobId) return;
+
+  $('#approve-title').textContent = `Rund ${euro(job.synthesis_eur)} synthetisieren?`;
+  $('#approve-lede').textContent =
+    `${count(job.chars)} Zeichen, geschätzt ${estimatedMinutes(job.words)} Audio. `
+    + 'Der Text ist schon abgerufen und kostet nichts mehr; '
+    + 'bezahlt wird nur die Stimme.';
+  $('#approve-voice').textContent = `Sprachsynthese, ${job.voice}`;
+  $('#approve-amount').textContent = euro(job.synthesis_eur);
+  $('#approve-threshold').textContent = euro(MUTE_BELOW);
+  $('#approve-mute').checked = false;
+
+  $('#approve').hidden = false;
+  $('#approve-go').focus();
+}
+
+function closeApproval() {
+  $('#approve').hidden = true;
+}
+
+/* Both buttons and Escape come through here. The card is not changed
+   optimistically — the next poll renders whatever actually happened, which for
+   a decline is the cancelled card and for an approval is the running one. */
+async function answer(proceed) {
+  const jobId = currentJobId;
+  if (jobId !== null && answeredJobId === jobId) return;
+  answeredJobId = jobId;
+  // The box applies to either answer: it says what you want to be asked in
+  // future, not what you decided about this article.
+  if ($('#approve-mute').checked) {
+    localStorage.setItem(THRESHOLD_KEY, String(MUTE_BELOW));
+  }
+  closeApproval();
+  if (!jobId) return;
+  try {
+    await postJson(`/confirm/${jobId}`, { proceed });
+  } catch (err) {
+    // A 409 means the job moved on by itself — it timed out, or another tab
+    // answered first. Either way the poll is about to say so.
+  }
+}
+
+$('#approve-go').addEventListener('click', () => answer(true));
+$('#approve-cancel').addEventListener('click', () => answer(false));
+
+/* Escape cancels. On the document rather than on the dialog, because Escape has
+   to work wherever focus happens to be — including on nothing at all, which is
+   where it lands if the user clicks the backdrop. */
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('#approve').hidden) answer(false);
+});
+
+/* Tab stays inside: a modal that lets focus wander behind it is a modal in
+   appearance only. */
+$('#approve').addEventListener('keydown', (event) => {
+  if (event.key !== 'Tab') return;
+  const stops = $$('#approve input, #approve button');
+  const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
+  if (document.activeElement === edge) {
+    (event.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
+    event.preventDefault();
+  }
+});
 
 /* ---------- the narration preview ---------------------------------------- */
 
@@ -304,6 +419,8 @@ async function renderArticle(job) {
 /* ---------- the job card ------------------------------------------------- */
 
 const CONCURRENCY = 4;   // config.TTS_CONCURRENCY — four chunks at a time
+// config.MAX_EPISODE_SECONDS, for the one card that has to name the limit.
+const MAX_EPISODE_MINUTES = 30;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -372,17 +489,16 @@ function stageLine(job) {
   return 'Audio wird kodiert';
 }
 
-/* The backend runs one article at a time, and a second one waits at the gate.
-   It reports itself as `running` from the moment it is created — there is no
-   third state, and a job that looked stopped would invite a second click — but
-   nothing has happened to it yet: no narration, no chunks, and a clock still at
-   zero, because `elapsed` measures work and not waiting. That combination is
-   what queued looks like in the payload. The backend also spells it out in
-   `stage`, but the card does not read `stage`: it is English, and matching on it
-   is how a reworded string silently turns this card back into a lie. */
+/* The backend synthesizes one article at a time, and a second one waits at the
+   gate. It reports itself as `running` throughout — a job that looked stopped
+   would invite a second click — and says outright that it is waiting, which is
+   the one thing the card cannot work out for itself: the gate sits after the
+   fetch, so a queued job has narration, a clock and a progress bar exactly like
+   a working one. The backend also spells it out in `stage`, but the card does
+   not read `stage`: it is English, and matching on it is how a reworded string
+   silently turns this card back into a lie. */
 function isQueued(job) {
-  return job.state === 'running'
-    && !job.has_text && !job.chunks_total && !job.elapsed;
+  return job.state === 'running' && job.queued === true;
 }
 
 function renderRunning(job) {
@@ -419,6 +535,49 @@ function renderRunning(job) {
   return card;
 }
 
+/* The card behind the dialog, and the one left standing if the dialog is
+   suppressed for a small amount. Nothing has been bought yet. */
+function renderAwaiting(job) {
+  const card = el('div', 'card job');
+  card.append(jobHead('tag-neutral', 'Freigabe', 'Wartet auf deine Freigabe',
+    `Sprachsynthese ${euro(job.synthesis_eur)}`));
+  card.append(bar(job.progress || 0));
+
+  const foot = el('div', 'job-foot');
+  foot.append(el('span', null, `Abruf abgeschlossen · ${
+    job.text_from_cache ? 'Text aus Cache' : 'Text neu erzeugt'}`));
+  foot.append(el('span', null, `${count(job.chars)} Zeichen`));
+  card.append(foot);
+
+  announce('Freigabe nötig, bevor die Synthese startet.');
+  return card;
+}
+
+/* Not an error card: nothing went wrong, the spend was simply not approved.
+   The narration stays in the cache, which is why starting the same article
+   again costs nothing for the text. */
+function renderCancelled(job) {
+  const card = el('div', 'card job');
+  card.append(jobHead('tag-neutral', 'Abgebrochen',
+    'Es wurde keine Sprachsynthese gekauft', ''));
+  card.append(el('p', 'job-hint',
+    'Der abgerufene Text bleibt im Cache. Dieselbe URL noch einmal zu starten '
+    + 'kostet nichts für den Text — nur die Stimme wäre neu.'));
+
+  const actions = el('div', 'row');
+  const again = el('button', 'btn btn-primary', 'Doch synthetisieren');
+  again.addEventListener('click',
+    () => start(job.url || undefined, job.voice || undefined, job.language || undefined));
+  actions.append(again);
+  const fresh = el('button', 'btn btn-ghost', 'Andere URL');
+  fresh.addEventListener('click', () => { clearJob(); resetUrl(); });
+  actions.append(fresh);
+  card.append(actions);
+
+  announce('Abgebrochen. Es wurde keine Sprachsynthese bezahlt.');
+  return card;
+}
+
 /* A state this page has no card for. It says so, rather than falling through to
    the running card: a confident "Läuft" for something the page cannot interpret
    sends you waiting on a job that may not be going anywhere. */
@@ -436,8 +595,22 @@ function renderUnknown(job) {
 function renderJob(job) {
   const slot = $('#job-slot');
   if (!job || job.state === 'idle') { slot.replaceChildren(); announce(''); return; }
+  // Any state but `awaiting` means the question is settled, whether it was ever
+  // asked or not — a dialog still on screen would be asking about a job that
+  // has moved on.
+  if (job.state !== 'awaiting') closeApproval();
+
   if (job.state === 'done') { slot.replaceChildren(renderDone(job)); return; }
   if (job.state === 'error') { slot.replaceChildren(renderError(job)); return; }
+  if (job.state === 'cancelled') { slot.replaceChildren(renderCancelled(job)); return; }
+  if (job.state === 'awaiting') {
+    // Below the line the user drew: approve it and say nothing. The card still
+    // appears, because the job is genuinely paused for the moment it takes.
+    if (job.synthesis_eur < askAbove()) answer(true);
+    else openApproval(job);
+    slot.replaceChildren(renderAwaiting(job));
+    return;
+  }
   // Explicit, not a fallthrough: every other state gets an honest card.
   if (job.state === 'running' || job.state === 'pending') {
     slot.replaceChildren(renderRunning(job));
@@ -539,6 +712,18 @@ const ERRORS = {
     clearsUrl: true,
   },
   auth: { tag: 'Anmeldung abgelaufen', hint: '', copy: true, dismiss: '' },
+  // No retry button: the same article is the same length, so it would fail
+  // identically. The only way on is a different one.
+  too_long: {
+    tag: 'Artikel zu lang',
+    hint: `Diese Version synthetisiert höchstens ${MAX_EPISODE_MINUTES} Minuten `
+        + 'Audio am Stück — länger passt nicht in den Speicher des Servers. '
+        + 'Der Abruf ist bezahlt, die Stimme nicht.',
+    dismiss: 'Andere URL',
+    blamesUrl: true,
+    clearsUrl: true,
+    retry: false,
+  },
   synthesis: {
     tag: 'Synthese fehlgeschlagen',
     hint: 'Fertige Chunks bleiben im Cache. Ein neuer Lauf überspringt sie.',
@@ -567,6 +752,11 @@ function renderError(job) {
   let meta = '';
   if (kind === 'retrieval') {
     meta = `nach ${duration(job.elapsed)} abgebrochen · keine Kosten`;
+  } else if (kind === 'too_long') {
+    // The numbers are what makes the refusal act on: how long this one was,
+    // and how long is allowed.
+    meta = `geschätzt ${estimatedMinutes(job.words)} · Grenze `
+         + `${MAX_EPISODE_MINUTES} Minuten`;
   } else if (resuming) {
     // Scaled: job.cost_eur is the estimate for the whole episode, and only the
     // chunks that finished were actually paid for.
@@ -596,19 +786,22 @@ function renderError(job) {
   // Resuming really is what a re-run does — the chunk cache skips everything
   // already paid for — so the canvas's wording is honest, and it is the
   // primary action only when there is progress to preserve.
-  const retry = el('button',
-    resuming ? 'btn btn-primary' : `btn btn-${spec.copy ? 'ghost' : 'secondary'}`,
-    resuming ? `Ab Chunk ${job.chunks_done + 1} fortsetzen` : 'Erneut versuchen');
-  // The failed job's own article, not whatever the box holds now. `offline` and
-  // `server` cards have no job behind them, so they fall back to the box.
-  const retryUrl = job.url || undefined;
-  const retryVoice = job.voice || undefined;
-  const retryLanguage = job.language || undefined;
-  retry.addEventListener('click', () => start(retryUrl, retryVoice, retryLanguage));
-  actions.append(retry);
+  if (spec.retry !== false) {
+    const retry = el('button',
+      resuming ? 'btn btn-primary' : `btn btn-${spec.copy ? 'ghost' : 'secondary'}`,
+      resuming ? `Ab Chunk ${job.chunks_done + 1} fortsetzen` : 'Erneut versuchen');
+    // The failed job's own article, not whatever the box holds now. `offline`
+    // and `server` cards have no job behind them, so they fall back to the box.
+    retry.addEventListener('click',
+      () => start(job.url || undefined, job.voice || undefined, job.language || undefined));
+    actions.append(retry);
+  }
 
   if (spec.dismiss) {
-    const other = el('button', 'btn btn-ghost', spec.dismiss);
+    // Promoted when there is no retry beside it: a card whose only action is a
+    // ghost button reads as having no way forward.
+    const other = el('button',
+      `btn btn-${spec.retry === false ? 'primary' : 'ghost'}`, spec.dismiss);
     other.addEventListener('click', () => {
       clearJob();
       if (spec.clearsUrl) resetUrl();
