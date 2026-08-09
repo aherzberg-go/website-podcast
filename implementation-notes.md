@@ -397,3 +397,80 @@ Two gcloud details that cost time:
 - Cloud Run reports two hostnames. The project-number form
   (`url-zu-podcast-8380038506.europe-west4.run.app`) is the stable one to
   bookmark.
+
+## Step 3 — output language, real titles, chapter markers (2026-08-09)
+
+### What the model actually does with the markers
+
+Measured against `martinfowler.com/articles/exploring-gen-ai.html`, one text
+call per language, and one full German episode from
+`martinfowler.com/bliki/CircuitBreaker.html`.
+
+| | de | en | fr |
+|---|---|---|---|
+| `[[TITEL:]]` emitted | yes | yes | yes |
+| title | Erkundung generativer KI | Exploring Generative AI | Explorer l'IA générative |
+| chapters | 5 | 5 | 5 |
+| keyword translated | no | no | no |
+| bracket survived into spoken text | no | no | no |
+| words | 1,277 | 1,025 | 1,555 |
+
+Every point the plan asked us to watch came out clean: markers present, chapter
+counts inside the three-to-eight band, keywords German in all three languages,
+the title translated per language, no bracket anywhere in the spoken text, and
+the narration in the requested language. `TITLE`/`CHAPTER` acceptance in the
+parser was never exercised — kept anyway, it costs one alternation.
+
+### Narration is ~40% shorter than the 2026-08-07 baseline, and it is not this change
+
+The same article measured 16,299 characters on 2026-08-07 and 9,716 today. To
+tell the new instruction apart from model drift, the **old** Phase 1 instruction
+was run against the same URL on the same day: 8,752 characters — *shorter still*
+than the new one. So the marker instructions did not cost fidelity; something
+outside this repo did, either the model or the article. Recorded rather than
+chased: "fidelity over brevity, accept drift for v1" is the standing decision,
+and the drift is now visible rather than assumed.
+
+### Chapter timestamps, measured
+
+`Circuit Breaker`, 9 min 5 s, six chunks, five chapters:
+
+```
+chunk seconds  23.9, 86.2, 99.5, 85.7, 109.1, 140.1
+00:23.9  Die Gefahr kaskadierender Systemausfälle
+01:50.1  Funktionsweise eines einfachen Schutzschalters
+03:29.6  Die automatische Wiederherstellung im halboffenen Zustand
+04:55.4  Praxisnahe Varianten und erweiterte Kriterien
+06:44.5  Überwachung und Strategien für den Ausfallfall
+```
+
+Every start is exactly a prefix sum of the measured chunk durations, strictly
+increasing, and inside the episode duration. The first chapter begins after the
+cold open rather than at zero, which is what the instruction asks for.
+
+### Decisions worth keeping
+
+- **The narration cache stores the raw model output, markers included.** Parsing
+  happens after the cache, so the parser can change without paying for the
+  article again. The consequence is that `job.text` — the transcript, the
+  character count and what is charged for — is the *parsed* text, so all three
+  describe exactly what gets spoken.
+- **Chapters are chunked per section.** A chunk that spanned a chapter boundary
+  would put that boundary somewhere inside a measured duration, and the
+  timestamp could then only be estimated. The price is a few chunks that are not
+  filled to 3,800 bytes; the CircuitBreaker run took six chunks where four would
+  have fitted the text.
+- **The job record carries `language`, not just `voice`.** Not in the plan, but
+  the retry button reads the failed job's own parameters, and the chunk cache is
+  keyed by language — a retry that picked the language up from the form instead
+  would silently re-buy every chunk whenever the form had moved on.
+- **The old caches and the one stored episode were discarded**, as agreed: the
+  prompt changed, so cached narration has no markers and a cached run would look
+  like a bug in the new code.
+
+### Two URLs that no longer retrieve
+
+`simonwillison.net/2026/Aug/2/prompt-caching/` was listed in the plan as
+verified fetchable; it returns `URL_RETRIEVAL_STATUS_ERROR` today, in all three
+languages. `jvns.ca` still refuses retrieval and remains the cheap way to
+exercise the failure path.

@@ -58,15 +58,17 @@ how much work you did.
 ## Project status
 
 Implemented and verified end to end on 2026-08-07; the designed frontend
-landed 2026-08-08 (Phase 2). See
+landed 2026-08-08 (Phase 2); output language, real article titles and chapter
+timestamps landed 2026-08-09 (Step 3). See
 `docs/superpowers/specs/2026-08-07-url-to-podcast-design.md` for the design,
 `docs/superpowers/plans/2026-08-07-url-to-podcast.md` for the build plan,
 `docs/superpowers/plans/2026-08-08-phase-2-frontend-aufnehmen.md` for Phase 2,
-and `implementation-notes.md` for what was learned while building both.
+`docs/superpowers/plans/2026-08-09-step-3-language-titles-chapters.md` for
+Step 3, and `implementation-notes.md` for what was learned while building them.
 
 ```bash
 uv sync                                        # install
-uv run pytest                                  # 165 tests, no network access
+uv run pytest                                  # 232 tests, no network access
 uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
 ```
 
@@ -79,10 +81,11 @@ Vertex AI, and the model names are now verified rather than provisional.
 
 ## What this project is
 
-A local-only prototype: paste a URL into a web page, get back a German,
-podcast-style spoken version of that article. Two Gemini calls in sequence —
-one rewrites the article into German narration, one turns that text into
-speech. Personal tool, single user, no deployment.
+Paste a URL into a web page, get back a podcast-style spoken version of that
+article in German, English or French. Two Gemini calls in sequence — one
+rewrites the article into narration in the chosen language, one turns that text
+into speech. Personal tool, single user; it runs locally and on Cloud Run
+behind a Google sign-in.
 
 ## The frontend
 
@@ -120,7 +123,7 @@ FastAPI on `localhost:8000` serves both the JSON API and the frontend
 opening the HTML as a `file://` URL would trigger CORS errors against the API.
 
 ```
-POST /process   {url, voice}  → {job_id}     returns immediately
+POST /process   {url, voice, language}  → {job_id}   returns immediately
 GET  /status/{job_id}         → the job snapshot (see below)
 GET  /text/{job_id}           → {text} — the narration, fetched ONCE, not per poll
 GET  /audio/{audio_id}        → audio/mpeg, Range-capable
@@ -128,7 +131,7 @@ GET  /static/<file>           → frontend/ — stylesheets, app.js, fonts
 ```
 
 `/status` always carries `state`, `stage`, `progress`, `url`, `voice`,
-`title`, `host`, `words`, `chars`, `chunks_done`, `chunks_total`,
+`language`, `title`, `host`, `words`, `chars`, `chunks_done`, `chunks_total`,
 `has_text`, `text_from_cache`, `cost_eur` and `elapsed`, plus `audio_id`
 and `error` + `error_kind` once they are known. The narration itself is
 **not** in this payload — it is ~16 KB and the browser polls once a second,
@@ -143,9 +146,10 @@ rather than a blocking request, because a full article takes minutes to
 synthesize and a single long request risks a browser timeout after all the
 API cost has already been spent.
 
-Pipeline: `URL → content_agent (Gemini + url_context tool) → German text
-→ paragraph chunks → tts_agent (one TTS call per chunk) → WAV
-concatenation → MP3 via ffmpeg → stored episode`.
+Pipeline: `URL → content_agent (Gemini + url_context tool) → raw narration with
+markers → narration.parse (title and chapters lifted out) → per-chapter
+paragraph chunks → tts_agent (one TTS call per chunk) → WAV concatenation →
+MP3 via ffmpeg → stored episode`.
 
 Nothing is spent twice: the narration and each synthesized chunk live in
 `backend/cache/`, the finished episode and its metadata in
@@ -185,6 +189,29 @@ checked before any API call.
   single call and makes the drift *visible*: check `finish_reason` for
   `MAX_TOKENS` and log the narration word count. Upgrade to two-pass only if
   real articles come out visibly thin.
+- **One table for the output language.** `config.LANGUAGES` holds, per short
+  code, the language name used in the content prompt, the BCP-47 code the
+  speech API wants, and the spoken-style prompt. The old `LANGUAGE_CODE` and
+  `STYLE_PROMPT` constants are gone and must not come back: while they existed,
+  `language` shaped only the chunk cache key and the speech request read the
+  constant, so asking for English would have filed German audio under an
+  English key, permanently. Adding a fourth language is one entry here plus one
+  radio button.
+- **Title and chapters are markers inside the prose, not structured output.**
+  The content model is asked for `[[TITEL: …]]` and `[[KAPITEL: …]]` on their
+  own lines; `backend/narration.py` lifts them out. Inline markers rather than
+  a JSON response schema because forced JSON and the `url_context` tool do not
+  combine reliably, and switching would mean rewriting the retrieval check
+  below. The keywords stay German in every output language, so one parser
+  serves all three (it also accepts `TITLE`/`CHAPTER`, which the model
+  occasionally translates anyway). The parser strips anything bracket-shaped,
+  well-formed or not — a marker that reached the speech API would be read
+  aloud. A narration with no markers degrades to a URL-derived title and no
+  chapters; there is no retry.
+- **Chapters begin on a chunk boundary.** Each section is chunked separately,
+  so a chapter's timestamp is the exact sum of the measured durations of the
+  chunks before it rather than an estimate. The cost is a few chunks that are
+  not filled to 3,800 bytes.
 - **No custom scraper.** Page fetching is delegated to Gemini's `url_context`
   tool. Retrieval failure is detected via
   `response.candidates[0].url_context_metadata.url_metadata[].url_retrieval_status`,
@@ -221,4 +248,6 @@ login flow.
 ## Out of scope for v1
 
 Fallback scrapers, multi-URL queues or history, user accounts, hosting
-anywhere but this machine, selectable voices or speech rate.
+anywhere but this machine, or speech rate. (Selectable voices and output
+language both exist now; the "no deployment" note is also out of date — the app
+runs on Cloud Run behind a Google sign-in.)
