@@ -49,6 +49,72 @@ environment's permission gate, so the deploy is not done either — deploying wi
 `GCS_BUCKET` set but no roles would fail every episode write. Both commands are
 in `docs/deploy.md` and have to be run by hand.
 
+### Step 5 — the library and the player (2026-08-09)
+
+**S5-1 — `app.css` did need changes after all.** The plan states the stylesheet
+needs nothing, because every class the two screens use already exists. The row
+internals do; the page-level shapes around them do not. Added, all from tokens:
+the library's heading row (the summary sits on the heading's *baseline*, and
+`.row` centres), the filter row, 3d's lede and call to action, and the player's
+heading block. Also the two heading sizes the design asks for — 30px for
+Bibliothek and 34px for the player — because the design system's bare `h1` is
+42px and nothing was overriding it.
+
+**S5-2 — the no-chapters transcript columns moved off the paragraph.** The
+existing rule was `.player-body.no-chapters .transcript p { column-count: 2 }`,
+written against a canvas that shows a single paragraph of placeholder prose. A
+real narration is many paragraphs, and columns per paragraph stack instead of
+flowing. The rule now sits on the container.
+
+**S5-3 — `hidden` does not hide an element whose class sets `display`.** Already
+known for `#approve`; it bit twice more. The delete dialog needed the same
+escape (the rule is now on `.dialog-backdrop`, so a third dialog gets it for
+free), and the filter row is *emptied* rather than hidden, because `.row` sets
+`display: flex`.
+
+**S5-4 — the waveform click had to be measured across the bars, not the strip.**
+The design's bars are a fixed 3px each and do not stretch, so 64 of them occupy
+381px inside a card twice that wide. Seeking from the flex container's rectangle
+mapped a click on the empty space beside the bars to the middle of the episode.
+
+**S5-5 — "Anhören" on the done card now goes to the player**, which is what 3a
+says it does and what the screen is for. The audio starts before the navigation,
+so the tap that started it is the one the browser sees — which is what keeps
+autoplay allowed on a phone.
+
+**S5-6 — episodes stored before Step 2 carry no narration.** The player says so
+in one line rather than showing an empty transcript panel.
+
+**Three copy fixes, because the design's text is now wrong.** The empty library
+said episodes are kept "als WAV in `backend/cache`, auch offline" — they are
+MP3, in a bucket, and on the deployed service not offline at all; it now reads
+"Noch keine Folgen. Was du synthetisierst, liegt danach hier — und bleibt
+gespeichert." The download button says "MP3 laden", not "WAV laden". The library
+summary line drops the trailing "in backend/cache": naming a path that is wrong
+is worse than naming none.
+
+**Listening positions stay in the browser.** Confirmed with the owner. The
+consequence is that a laptop and a phone disagree about what has been heard, and
+"Ungehört" is right only on the device you used. Promoting it to the episode
+record later is one field, because every field there already tolerates being
+absent.
+
+**What was verified, and where.** Locally, against the two real episodes on
+disk: the library and its filters, delete, the empty state, the player against
+1d, an episode without chapters against 3f, waveform and chapter seeking, the
+cold open highlighting nothing, ±15/+30 clamping at both ends, deep-linking cold
+at the remembered position, an unknown key, speed persisting across a reload,
+and a 206 for a range request. "Neu synthetisieren" was run end to end on an
+article whose narration was already cached, so it reached the approval dialog
+for €0,00 and was then declined — nothing was bought.
+
+**Not verified: the lock screen on a phone.** It cannot be checked from a
+laptop, and it needs a deploy. The Media Session metadata is set (confirmed in
+the browser: title, artist, album), and the transport handlers are registered
+behind a feature test, so where the API is missing the page simply carries on.
+The other deployed-only check — that a range request against the bucket-backed
+`/audio` still answers 206 — is likewise outstanding.
+
 ### Step 4 — cost gate and episode-length ceiling (2026-08-09)
 
 **S4-1 — The clock had to learn to stop.** The plan moves the one-at-a-time gate

@@ -59,16 +59,18 @@ how much work you did.
 
 Implemented and verified end to end on 2026-08-07; the designed frontend
 landed 2026-08-08 (Phase 2); output language, real article titles and chapter
-timestamps landed 2026-08-09 (Step 3). See
+timestamps landed 2026-08-09 (Step 3); the episode library and the player landed
+2026-08-09 (Step 5). See
 `docs/superpowers/specs/2026-08-07-url-to-podcast-design.md` for the design,
 `docs/superpowers/plans/2026-08-07-url-to-podcast.md` for the build plan,
 `docs/superpowers/plans/2026-08-08-phase-2-frontend-aufnehmen.md` for Phase 2,
 `docs/superpowers/plans/2026-08-09-step-3-language-titles-chapters.md` for
-Step 3, and `implementation-notes.md` for what was learned while building them.
+Step 3, `docs/superpowers/plans/2026-08-09-step-5-library-and-player.md` for
+Step 5, and `implementation-notes.md` for what was learned while building them.
 
 ```bash
 uv sync                                        # install
-uv run pytest                                  # 232 tests, no network access
+uv run pytest                                  # 290 tests, no network access
 uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
 ```
 
@@ -97,8 +99,25 @@ single `<audio>` element survives tab switches. Plain HTML, CSS and vanilla
 ES2022 — **no framework, no build step, no npm, no TypeScript.** That is a
 project constraint, not an oversight.
 
-Only the Aufnehmen screen is built. Bibliothek, Stapel, Nutzung and the player
-ship as honest "kommt in einer späteren Version" panels.
+Aufnehmen, Bibliothek and the player are built. Stapel and Nutzung still ship as
+honest "kommt in einer späteren Version" panels.
+
+**What is playing lives in one module-level object, `nowPlaying`, not in the
+player screen.** Three things read it — the library (which row to mark and how
+far its bar goes), the player (the waveform, the clock, the current chapter),
+and the mobile mini-player of the next step. Screens subscribe with
+`onPlaybackChange` and update *in place*: that fires several times a second, and
+rebuilding a list there drops keyboard focus and fights the user's scrolling.
+
+**The `<audio>` element is never moved in the DOM.** It sits outside every
+`<section>` and outside any container a render function replaces. Carrying it
+into re-rendered markup takes it out of the document and stops playback — this
+was a real bug once already.
+
+How far you got in an episode, and the playback speed, are remembered in
+`localStorage`, not on the record. The consequence is deliberate and confirmed:
+a laptop and a phone disagree about what has been heard, and the "Ungehört"
+filter is right only on the device you used.
 
 Both stylesheets are vendored from
 `Podcast reader UI mockups/design_handoff_podcast_reader/`:
@@ -109,6 +128,9 @@ Both stylesheets are vendored from
   Google Fonts `@import` so the app works offline.
 - `frontend/app.css` — this app's layout layer, and ours to edit. It layers on
   top of the design system: `<div class="card job">`, never `<div class="job">`.
+  Watch one trap: several classes here set `display`, which outranks the
+  browser's own `[hidden]` rule — so `hidden` alone does not hide a
+  `.dialog-backdrop` or a `.row`. Both places that need it say so explicitly.
 
 Rules the design imposes and the code depends on: the content column hugs the
 left and never gets `margin-inline: auto`; one breakpoint at 720px; no inline
@@ -123,13 +145,27 @@ FastAPI on `localhost:8000` serves both the JSON API and the frontend
 opening the HTML as a `file://` URL would trigger CORS errors against the API.
 
 ```
-POST /process   {url, voice, language, confirm}  → {job_id}   returns immediately
-POST /confirm/{job_id}        {proceed} → {ok}; 404 unknown, 409 not waiting
-GET  /status/{job_id}         → the job snapshot (see below)
-GET  /text/{job_id}           → {text} — the narration, fetched ONCE, not per poll
-GET  /audio/{audio_id}        → audio/mpeg, Range-capable
-GET  /static/<file>           → frontend/ — stylesheets, app.js, fonts
+POST   /process  {url, voice, language, confirm, force} → {job_id}  returns immediately
+POST   /confirm/{job_id}      {proceed} → {ok}; 404 unknown, 409 not waiting
+GET    /status/{job_id}       → the job snapshot (see below)
+GET    /text/{job_id}         → {text} — the narration, fetched ONCE, not per poll
+GET    /episodes              → {episodes: [...]} newest first, WITHOUT `text`
+GET    /episodes/{key}        → one whole record, `text` included; 400 bad key, 404 unknown
+DELETE /episodes/{key}        → {ok}; 400 bad key, 404 unknown
+GET    /export                → every record, whole — the backup
+GET    /audio/{audio_id}      → audio/mpeg, Range-capable
+GET    /static/<file>         → frontend/ — stylesheets, app.js, fonts
 ```
+
+**The list omits the narration on purpose.** It is by far the largest field on a
+record and no library row shows it; twenty episodes would ship a few hundred
+kilobytes of prose nobody is reading. `/episodes/{key}` is the only route that
+serves it, and the player is the only caller.
+
+`force` on `/process` is "Neu synthetisieren": buy the speech again even though
+this exact episode is already stored. It re-spends the full amount, so it still
+goes through the approval gate — which happens by itself, because the gate lives
+inside the branch the flag steers the job into.
 
 `/status` always carries `state`, `stage`, `progress`, `url`, `voice`,
 `language`, `title`, `host`, `words`, `chars`, `chunks_done`, `chunks_total`,
