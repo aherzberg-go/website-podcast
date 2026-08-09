@@ -594,46 +594,87 @@ def test_a_failure_writing_metadata_leaves_no_orphan_mp3(monkeypatch):
     assert store.load_meta(key) is None
 
 
-def test_a_second_job_waits_instead_of_running_alongside_the_first(monkeypatch):
+def test_a_second_job_waits_instead_of_synthesizing_alongside_the_first(monkeypatch):
     # Two episodes synthesizing at once exceed the deployed container's memory
     # and both die mid-run, with the money already spent. The second job has to
-    # queue.
-    fetches = []
+    # queue. This is the other half of
+    # test_a_second_job_synthesizes_while_the_first_is_still_fetching: the gate
+    # has to be off the fetch and still on the synthesis.
+    synths = []
     inside_first = threading.Event()
     let_first_finish = threading.Event()
 
-    def gated_fetch(url, language="de"):
-        fetches.append(url)
-        if url.endswith("first"):
+    def gated_synth(chunks, voice, language="de", **kwargs):
+        synths.append(voice)
+        if voice == "Iapetus":
             inside_first.set()
             let_first_finish.wait(5)
-        return "Ein Satz."
+        return [make_wav(1.0, value=0)]
 
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", gated_fetch)
     monkeypatch.setattr(
-        jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
+        jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz."
     )
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", gated_synth)
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda data: b"fake mp3")
 
     first, second = jobs.create(), jobs.create()
-    first_thread = run_in_thread(first, "https://example.com/first")
+    first_thread = run_in_thread(first, "https://example.com/first", "Iapetus")
     assert inside_first.wait(5)
-    second_thread = run_in_thread(second, "https://example.com/second")
+    second_thread = run_in_thread(second, "https://example.com/second", "Umbriel")
     time.sleep(0.2)
 
-    # The second job has not started any work of its own...
-    assert fetches == ["https://example.com/first"]
-    # ...but it is visibly waiting, and the UI has no state for that beyond
-    # "running".
+    # The second job has fetched — that is cheap, and ungated on purpose — but
+    # it has bought no speech...
+    assert synths == ["Iapetus"]
+    # ...and it is visibly waiting rather than looking stopped.
     assert second.state == "running"
     assert second.stage == jobs.STAGES["queued"]
-    assert second.text is None
 
     let_first_finish.set()
     first_thread.join(5)
     second_thread.join(5)
     assert (first.state, second.state) == ("done", "done")
-    assert fetches == ["https://example.com/first", "https://example.com/second"]
+    assert synths == ["Iapetus", "Umbriel"]
+
+
+def test_a_second_job_synthesizes_while_the_first_is_still_fetching(monkeypatch):
+    """The gate must protect synthesis, not the fetch.
+
+    A job parks here waiting for a human to approve the spend. If the gate
+    covered the fetch, that job would hold it and nothing else could ever start.
+    """
+    order = []
+    first_may_finish_fetching = threading.Event()
+
+    def slow_fetch(url, language="de"):
+        order.append(f"fetch-start {url}")
+        if "first" in url:
+            first_may_finish_fetching.wait(timeout=5)
+        order.append(f"fetch-end {url}")
+        return "Ein Absatz."
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", slow_fetch)
+    monkeypatch.setattr(
+        jobs.tts_agent,
+        "synthesize_all",
+        lambda chunks, voice, language="de", **kw: order.append("synth")
+        or [make_wav(1.0, value=0)],
+    )
+    monkeypatch.setattr(jobs.encode, "to_mp3", lambda wav: b"mp3")
+
+    first = run_in_thread(jobs.create(), "https://example.com/first")
+    second = run_in_thread(jobs.create(), "https://example.com/second")
+    # The second job must get all the way through while the first is still
+    # fetching.
+    for _ in range(50):
+        if "synth" in order:
+            break
+        time.sleep(0.05)
+    assert "synth" in order, order
+
+    first_may_finish_fetching.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
 
 
 def test_the_clock_does_not_run_while_a_job_is_queued(monkeypatch, stub_pipeline):
@@ -643,19 +684,21 @@ def test_the_clock_does_not_run_while_a_job_is_queued(monkeypatch, stub_pipeline
     inside = threading.Event()
     release = threading.Event()
 
-    def gated_fetch(url, language="de"):
+    def gated_synth(chunks, voice, language="de", **kwargs):
         inside.set()
         release.wait(5)
-        return "Ein Satz."
+        return [make_wav(1.0, value=0)]
 
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", gated_fetch)
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", gated_synth)
     blocker = run_in_thread(jobs.create(), "https://example.com/slow")
     assert inside.wait(5)
     waiting = jobs.create()
     waiter = run_in_thread(waiting, "https://example.com/queued")
-    time.sleep(0.3)
+    time.sleep(0.5)
 
-    assert jobs.snapshot(waiting)["elapsed"] == 0.0
+    # Its own fetch counts as work; the half second spent at the gate does not.
+    assert waiting.stage == jobs.STAGES["queued"]
+    assert jobs.snapshot(waiting)["elapsed"] < 0.3
 
     release.set()
     blocker.join(5)

@@ -27,6 +27,25 @@ repository had none.
 **Conservative choice:** create the branch `feat/url-to-podcast` off the unborn
 HEAD and work there. Still off `main`, no history to lose.
 
+### Step 4 — cost gate and episode-length ceiling (2026-08-09)
+
+**S4-1 — The clock had to learn to stop.** The plan moves the one-at-a-time gate
+so it wraps only synthesis, and says to start the clock before the fetch. It does
+not say what happens to `elapsed` for a job that then waits at that gate: the
+clock is already running by the time the job gets there, so a queue wait — or the
+minutes an approval dialog sits open — would be counted as work. `elapsed` is
+divided by the chunks done to project a finishing time, so a five-minute wait
+would have produced a wildly inflated "noch ca. …". Added `jobs._off_the_clock`,
+which stops the clock for the duration of any wait; `elapsed` is now work only,
+during the wait as well as after it.
+
+**S4-2 — Two existing tests gated on the fetch, not the synthesis.**
+`test_a_second_job_waits_instead_of_running_alongside_the_first` and
+`test_the_clock_does_not_run_while_a_job_is_queued` both blocked the *first*
+job's fetch to create a queue. With the gate moved, blocking a fetch no longer
+queues anything. Both now block the first job's synthesis, which is what they
+were always about.
+
 ## Verified against the real APIs during implementation
 
 Everything the spec listed as verified held up. Confirmed again here:
