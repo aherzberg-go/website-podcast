@@ -758,6 +758,32 @@ def test_a_cached_episode_needs_no_confirmation(stub_pipeline):
     assert second.state == "done"
 
 
+def test_force_re_synthesizes_an_episode_that_already_exists(stub_pipeline):
+    jobs.run(jobs.create(), "https://example.com/a", "Iapetus", confirm=False)
+    first = stub_pipeline["synth"]
+    # Without force this short-circuits on the stored episode and spends nothing.
+    jobs.run(jobs.create(), "https://example.com/a", "Iapetus", confirm=False)
+    assert stub_pipeline["synth"] == first
+    jobs.run(jobs.create(), "https://example.com/a", "Iapetus", confirm=False, force=True)
+    assert stub_pipeline["synth"] == first + 1
+
+
+def test_force_still_goes_through_the_approval_gate(stub_pipeline):
+    # It re-spends the full cost, so it must not slip past the gate.
+    job = jobs.create()
+    thread = threading.Thread(
+        target=jobs.run,
+        args=(job, "https://example.com/a", "Iapetus"),
+        kwargs={"force": True},
+        daemon=True,
+    )
+    thread.start()
+    assert await_state(job, "awaiting")
+    jobs.confirm(job.id, proceed=True)
+    thread.join(timeout=5)
+    assert job.state == "done"
+
+
 def test_confirming_an_unknown_job_is_refused():
     assert jobs.confirm("nope", proceed=True) is False
 

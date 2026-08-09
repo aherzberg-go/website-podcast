@@ -420,6 +420,7 @@ def run(
     voice: str,
     language: str = config.DEFAULT_LANGUAGE,
     confirm: bool = True,
+    force: bool = False,
 ) -> None:
     """The whole pipeline. Never raises — failures land in job.error.
 
@@ -432,6 +433,11 @@ def run(
     is only known once the narration exists — so the browser cannot decide in
     advance whether it wants to be asked, and instead either shows the dialog or
     answers straight away. One behaviour here, the preference lives there.
+
+    With `force`, an episode that is already stored is synthesized again anyway.
+    That is a full re-spend, so it still goes through the approval gate — which
+    happens by itself, because the gate lives inside the branch this flag steers
+    the job into.
     """
     # Before anything else: a job that fails at the very first step must already
     # know which article to offer a retry for.
@@ -486,7 +492,7 @@ def run(
         # is_complete, not has_audio: a stored episode is both halves, and
         # what counts as complete is the store's business. See
         # store.is_complete.
-        if store.is_complete(audio_id):
+        if not force and store.is_complete(audio_id):
             episode = store.load_meta(audio_id)
         else:
             # Nothing to approve when the audio already exists — a click would
@@ -529,9 +535,10 @@ def start(
     voice: str,
     language: str = config.DEFAULT_LANGUAGE,
     confirm: bool = True,
+    force: bool = False,
 ) -> Job:
     job = create()
     threading.Thread(
-        target=run, args=(job, url, voice, language, confirm), daemon=True
+        target=run, args=(job, url, voice, language, confirm, force), daemon=True
     ).start()
     return job

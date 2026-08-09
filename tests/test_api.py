@@ -14,11 +14,12 @@ def no_background_work(monkeypatch):
     """Create the job record without running the real pipeline."""
     started = {}
 
-    def fake_start(url, voice, language=None, confirm=True):
+    def fake_start(url, voice, language=None, confirm=True, force=False):
         started["url"] = url
         started["voice"] = voice
         started["language"] = language
         started["confirm"] = confirm
+        started["force"] = force
         return jobs.create()
 
     monkeypatch.setattr(main.jobs, "start", fake_start)
@@ -228,6 +229,75 @@ def test_export_returns_every_record(client):
 
 def test_export_of_an_empty_library_is_an_empty_list(client):
     assert client.get("/export").json() == {"episodes": []}
+
+
+def test_episodes_lists_newest_first(client):
+    from backend import store
+
+    store.save_meta(store.Episode(key="a" * 16, title="Alt", created="2026-08-01T00:00:00Z"))
+    store.save_meta(store.Episode(key="b" * 16, title="Neu", created="2026-08-02T00:00:00Z"))
+    payload = client.get("/episodes").json()
+    assert [e["title"] for e in payload["episodes"]] == ["Neu", "Alt"]
+
+
+def test_the_list_leaves_the_narration_out(client):
+    from backend import store
+
+    store.save_meta(store.Episode(key="a" * 16, text="Ein langer Absatz." * 500))
+    listed = client.get("/episodes").json()["episodes"][0]
+    assert "text" not in listed
+    # ...but everything the library row draws is there.
+    for field in ("key", "title", "host", "created", "voice", "language", "duration", "size_bytes"):
+        assert field in listed, field
+
+
+def test_an_empty_library_lists_nothing(client):
+    assert client.get("/episodes").json() == {"episodes": []}
+
+
+def test_one_episode_comes_back_whole(client):
+    from backend import store
+
+    store.save_meta(store.Episode(key="a" * 16, title="Eins", text="Der Text.",
+                                  peaks=[1, 2, 3], chapters=[{"title": "K", "start": 1.5}]))
+    payload = client.get(f"/episodes/{'a' * 16}").json()
+    assert payload["text"] == "Der Text."
+    assert payload["peaks"] == [1, 2, 3]
+    assert payload["chapters"] == [{"title": "K", "start": 1.5}]
+
+
+def test_an_unknown_episode_is_404_and_a_malformed_key_is_400(client):
+    assert client.get(f"/episodes/{'a' * 16}").status_code == 404
+    assert client.get("/episodes/not-a-key").status_code == 400
+    assert client.delete("/episodes/not-a-key").status_code == 400
+
+
+def test_deleting_removes_the_episode(client):
+    from backend import store
+
+    store.save_audio("a" * 16, b"mp3 bytes")
+    store.save_meta(store.Episode(key="a" * 16, title="Weg"))
+    assert client.delete(f"/episodes/{'a' * 16}").status_code == 200
+    assert client.get("/episodes").json() == {"episodes": []}
+    assert client.get(f"/audio/{'a' * 16}").status_code == 404
+
+
+def test_deleting_something_absent_is_404(client):
+    assert client.delete(f"/episodes/{'a' * 16}").status_code == 404
+
+
+def test_process_accepts_force(client, no_background_work):
+    response = client.post(
+        "/process",
+        json={"url": "https://example.com/a", "voice": "Iapetus", "confirm": False, "force": True},
+    )
+    assert response.status_code == 200
+    assert no_background_work["force"] is True
+
+
+def test_process_does_not_force_unless_asked(client, no_background_work):
+    client.post("/process", json={"url": "https://example.com/a"})
+    assert no_background_work["force"] is False
 
 
 def test_root_serves_the_frontend(client):

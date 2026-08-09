@@ -44,6 +44,11 @@ class ProcessRequest(BaseModel):
     # Pause after the fetch and wait for POST /confirm before buying any speech.
     # On by default: the safe answer is the one you get by saying nothing.
     confirm: bool = True
+    # "Neu synthetisieren": buy the speech again even though this exact episode
+    # is already stored. Off by default — a re-submitted URL must keep costing
+    # nothing — and it still goes through the approval gate, because it spends
+    # the full amount a first run would.
+    force: bool = False
 
 
 class ConfirmRequest(BaseModel):
@@ -69,7 +74,9 @@ def process(request: ProcessRequest) -> dict:
         raise HTTPException(
             status_code=400, detail="URL must start with http:// or https://"
         )
-    job = jobs.start(url, request.voice, request.language, request.confirm)
+    job = jobs.start(
+        url, request.voice, request.language, request.confirm, request.force
+    )
     return {"job_id": job.id}
 
 
@@ -122,6 +129,43 @@ def audio_file(audio_id: str) -> FileResponse:
     # lets the player seek without downloading the whole episode first. That is
     # why the store hands back a file rather than a stream.
     return FileResponse(path, media_type=store.AUDIO_MEDIA_TYPE)
+
+
+# The narration is the largest thing on a record and no library row shows it.
+# Twenty episodes would otherwise ship a few hundred kilobytes of prose.
+_LIST_OMITS = {"text"}
+
+
+@app.get("/episodes")
+def episodes() -> dict:
+    """Every stored episode, newest first, without the narration."""
+    return {
+        "episodes": [
+            {k: v for k, v in asdict(episode).items() if k not in _LIST_OMITS}
+            for episode in store.list_meta()
+        ]
+    }
+
+
+@app.get("/episodes/{key}")
+def episode(key: str) -> dict:
+    """One episode, whole — this is the only place the narration is served."""
+    if not disk.is_valid_key(key):
+        raise HTTPException(status_code=400, detail="Invalid episode id")
+    found = store.load_meta(key)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Unknown episode")
+    return asdict(found)
+
+
+@app.delete("/episodes/{key}")
+def delete_episode(key: str) -> dict:
+    if not disk.is_valid_key(key):
+        raise HTTPException(status_code=400, detail="Invalid episode id")
+    if store.load_meta(key) is None:
+        raise HTTPException(status_code=404, detail="Unknown episode")
+    store.delete(key)
+    return {"ok": True}
 
 
 @app.get("/export")
