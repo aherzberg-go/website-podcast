@@ -164,6 +164,14 @@ git commit -m "refactor: gate synthesis rather than the whole pipeline"
 - `POST /process` accepts `confirm: bool = True`.
 - `config.CONFIRM_TIMEOUT_SECONDS = 1800`
 
+**Why a parked thread rather than ending the job.** The alternative is to finish
+the job at "awaiting" and have the click start a fresh job, which finds the
+narration already cached. That works too, and avoids a parked thread — but it
+gives the browser two job ids to follow for one article, and it buys nothing:
+while the dialog is open the browser is still polling, which keeps the container
+alive, so the thread is never orphaned in practice. One job id, one state
+machine.
+
 **Why the backend always pauses when asked to.** The amount is only known after the fetch, so the browser cannot decide in advance whether it wants to be asked. The backend therefore pauses whenever `confirm` is true, and the browser either shows the dialog or immediately confirms without showing anything. That keeps the "don't ask me under X €" rule entirely in the browser, where the user's preference lives, and leaves the backend with one behaviour instead of two.
 
 **Why a timeout.** A tab closed on an open dialog would otherwise leave a thread parked forever. Thirty minutes then treats it as cancelled. On the deployed container this is mostly academic — the instance stops well before that once polling stops — but a local run should not accumulate parked threads.
@@ -363,31 +371,27 @@ git commit -m "feat: pause for approval after the fetch, before any speech is bo
 **Files:** modify `backend/config.py`, `backend/errors.py`, `backend/jobs.py`; test `tests/test_jobs.py`
 
 **Interfaces produced:**
-- `config.MAX_EPISODE_SECONDS = 2700` (45 minutes)
+- `config.MAX_EPISODE_SECONDS = 1800` (30 minutes)
 - `errors.TOO_LONG` — a new user-facing string
 - `error_kind` gains the value `"too_long"`
 
 **Why a ceiling as well as a dialog.** The dialog can be switched off for small amounts, and the whole point of a threshold is that the user stops reading. The ceiling is the guard that does not depend on anyone paying attention. It also protects memory: container memory scales with episode length, and 1 GiB runs out somewhere around 58 minutes of audio.
 
-**45 minutes, and the memory that implies.** Real articles measured on 2026-08-09
-produced around 1,277 words — about 9.5 minutes — so 45 minutes is a backstop
-against something pathological rather than a normal case. It refuses before the
+**30 minutes, chosen to fit 1 GiB with room to spare.** Real articles measured on
+2026-08-09 produced around 1,277 words — about 9.5 minutes — so this is a
+backstop against something pathological, not a normal case. It refuses before the
 fetch has any successor, so it costs the text step and nothing more.
 
-Container memory scales with episode length: roughly six times the assembled
-audio plus 75 MB, a model that reproduces the one real measurement (351 MB for
-16 minutes) exactly. A 45-minute episode therefore needs about **853 MB**. At
-1 GiB that leaves ~220 MB of headroom on a model derived from a single
-measurement — and exceeding it kills the container silently, with the money
-already spent and no error card anywhere. **Deploy with `--memory=2Gi`** once
-this ceiling is in place, which moves the memory limit out to roughly 120
-minutes and puts it comfortably beyond the ceiling. The instance exists only for
-the few minutes an episode takes, so the difference is a fraction of a cent per
-episode.
+The number is set by memory, not by taste. Container memory scales with episode
+length: roughly six times the assembled audio plus 75 MB, a model that reproduces
+the one real measurement (351 MB for 16 minutes) exactly. A 30-minute episode
+needs about 593 MB, which is 55% of 1 GiB — and it still fits even if that model
+is 50% optimistic, which matters because it rests on a single measurement. At 40
+minutes that stops being true. Exceeding the container's memory is a silent kill:
+no error card, and the money already spent.
 
-Note also what the ceiling now permits: a 45-minute episode is about 0.60 € of
-synthesis. That is well above the 0.25 € suppression threshold the dialog
-offers, so an expensive one still asks.
+A 30-minute episode is about 0.40 € of synthesis, well above the 0.25 €
+suppression threshold the dialog offers, so an expensive one still asks.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -438,11 +442,12 @@ In `backend/config.py`:
 # rather than a warning, because the approval dialog can be suppressed for small
 # amounts and then nothing else is watching.
 #
-# Container memory scales with episode length — roughly six times the assembled
-# audio plus 75 MB — so 45 minutes needs about 853 MB and the service must run
-# with 2 GiB. Exceeding the container's memory is a silent kill: no error, and
-# the money already spent.
-MAX_EPISODE_SECONDS = 2700
+# The value is set by container memory, which scales with episode length at
+# roughly six times the assembled audio plus 75 MB. 30 minutes needs ~593 MB,
+# comfortably inside the deployed 1 GiB even if that model is 50% optimistic.
+# Raising this means raising --memory too: exceeding it is a silent kill, with
+# no error and the money already spent.
+MAX_EPISODE_SECONDS = 1800
 ```
 
 In `backend/errors.py`, beside the existing strings:
@@ -473,7 +478,7 @@ In `run()`, immediately after `job.words` is set and before the approval pause �
 Run: `uv run pytest -q`
 Expected: PASS
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add backend/ tests/
@@ -559,30 +564,17 @@ Paste a real article. Confirm the dialog appears with a plausible amount, that c
 
 Paste a different real article and click `Abbrechen`. Confirm: the job ends as cancelled, no speech was bought, and pasting the same URL again shows the dialog immediately with no second text charge — the narration is cached, which is the whole reason the pause is free.
 
-- [ ] **Step 3: Raise the deployed memory to 2 GiB**
-
-The ceiling and the container's memory are one decision. Update `docs/deploy.md`
-— both the `--memory` flag and the paragraph explaining it — and redeploy:
-
-```bash
-gcloud run services update url-zu-podcast --region=europe-west4 --memory=2Gi
-```
-
-The note in `docs/deploy.md` currently says to drop to 512 MiB once the length
-ceiling lands. That was written when the ceiling was going to be 25 minutes;
-delete it, because the ceiling went the other way.
-
-- [ ] **Step 4: Update the docs**
+- [ ] **Step 3: Update the docs**
 
 - `CLAUDE.md`: `POST /process` gains `confirm`; add `POST /confirm/{job_id}`; `/status` gains `synthesis_eur`; the state list gains `awaiting` and `cancelled`; note that the one-at-a-time gate now wraps synthesis rather than the whole pipeline, and why; note `MAX_EPISODE_SECONDS`.
 - `implementation-notes.md`: a `## Step 4` section recording what the approved and declined runs actually cost against what was predicted, and the gate move with the reason.
 
-- [ ] **Step 5: Final check**
+- [ ] **Step 4: Final check**
 
 Run: `uv run pytest -q`
 Expected: PASS
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add CLAUDE.md implementation-notes.md
@@ -600,8 +592,7 @@ git commit -m "docs: record the approval gate and what the real runs cost"
 - [ ] Declining ends the job as `cancelled` with nothing spent on speech
 - [ ] Re-submitting a declined URL shows the dialog again without a second text charge
 - [ ] A cached episode completes without asking
-- [ ] An article past the 45-minute ceiling is refused with `error_kind: "too_long"` and buys no speech
-- [ ] The deployed service runs with 2 GiB, so an episode near the ceiling cannot be killed for memory
+- [ ] An article past the 30-minute ceiling is refused with `error_kind: "too_long"` and buys no speech
 - [ ] The ceiling still refuses when confirmation is switched off
 - [ ] Below the stored threshold no dialog appears and the job proceeds by itself
 - [ ] `Escape` cancels; focus opens on `Synthetisieren`; the dialog fits at 390px
@@ -611,7 +602,7 @@ git commit -m "docs: record the approval gate and what the real runs cost"
 ## Deliberately excluded
 
 - **The month-to-date line the design shows in the dialog.** It would read `0,00 €` on the deployed app, because episodes are still stored on the container's disk and vanish when it stops. A spend figure that says zero while the invoice says otherwise is worse than no figure at all — it is the one number in that dialog you would act on. It becomes correct for free once metadata moves to Firestore, and belongs in that step.
-- **A server-side spending limit.** The ceiling caps one episode at roughly 0.60 €; a daily or monthly cap needs durable spend history, which does not exist yet for the same reason.
+- **A server-side spending limit.** The ceiling caps one episode at roughly 0.40 €; a daily or monthly cap needs durable spend history, which does not exist yet for the same reason.
 - **Applying the gate to a batch.** The design shows one approval summing a queue; the batch screen is deferred and may not be built.
 - **Improving the cost model.** The estimate is known to read low. It is one constant away from being corrected and the owner has deferred it.
 - **A queue UI.** More than one job waiting is possible but not worth showing for one user; each job renders its own state.

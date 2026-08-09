@@ -49,7 +49,7 @@ SA=podcast-run@go-de-internal-aherzberg.iam.gserviceaccount.com
 # Gemini generateContent + the url_context tool, through Vertex AI.
 gcloud projects add-iam-policy-binding go-de-internal-aherzberg \
   --member="serviceAccount:$SA" \
-  --role="roles/aiplatform.user" --condition=None
+  --role="roles/aiplatform.user" 
 
 # The app sends `x-goog-user-project` on the speech call, and the caller must
 # hold serviceusage.services.use on the project named there. THIS is the grant
@@ -65,7 +65,7 @@ yet.
 ## 3. Deploy
 
 ```bash
-gcloud run deploy url-zu-podcast \
+gcloud beta run deploy url-zu-podcast \
   --source . \
   --region europe-west4 \
   --service-account podcast-run@go-de-internal-aherzberg.iam.gserviceaccount.com \
