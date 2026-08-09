@@ -115,9 +115,18 @@
       </div>
     </section>
 
+    <!-- ===== Folge (1d), without chapters 3f ===== -->
     <section data-screen="folge" hidden>
-      <h1>Folge</h1>
-      <p class="note">Der Player kommt in einer späteren Version.</p>
+      <!-- Everything below is filled by app.js from GET /episodes/<key>; the
+           whole screen is replaced when the key changes. -->
+      <div id="player"></div>
+      <!-- A bookmarked episode may since have been deleted. -->
+      <div id="player-gone" hidden>
+        <h1>Diese Folge gibt es nicht mehr</h1>
+        <p class="lib-lede">Sie wurde gelöscht, oder der Link zeigt auf eine Folge,
+          die es hier nie gab.</p>
+        <a class="btn btn-primary lib-cta" href="#bibliothek">Zur Bibliothek</a>
+      </div>
     </section>
   </main>
 

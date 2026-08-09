@@ -226,11 +226,25 @@
 .player-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
 .player-right .btn { min-height: 36px; font-size: 13px; }
 
+/* 1d's heading block. The design system's bare h1 is 42px; the player asks for
+   34px and the library for 30px, so both say so. */
+.player-tags { margin-bottom: var(--space-3); }
+.player-title { font-size: 34px; line-height: 1.1; margin: 0 0 var(--space-2);
+                max-width: 620px; }
+.player-sub { margin: 0 0 var(--space-6); font-size: 13px;
+              color: var(--color-neutral-600); }
+
 .player-body { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8);
                margin-top: var(--space-6); }
-/* No chapters from the model: one column, transcript runs two-up instead. */
+.player-body h3 { font-size: 15px; margin: 0 0 var(--space-3); }
+/* No chapters from the model: one column, transcript runs two-up instead.
+   On the container rather than on a paragraph: the narration is many
+   paragraphs, and columns per paragraph would stack rather than flow. */
 .player-body.no-chapters { grid-template-columns: 1fr; }
-.player-body.no-chapters .transcript p { column-count: 2; column-gap: var(--space-8); }
+.player-body.no-chapters .transcript { column-count: 2; column-gap: var(--space-8); }
+.player-body.no-chapters .transcript p + p { margin-top: var(--space-3); }
+.transcript p + p { margin-top: var(--space-3); }
+.chapter { cursor: pointer; }
 
 .chapter { display: flex; gap: var(--space-3); padding: 10px 0; font-size: 14px;
            border-bottom: 1px solid var(--color-divider); }
@@ -248,7 +262,7 @@
    file — every other class the two screens use already did. */
 .lib-head { display: flex; align-items: baseline; gap: var(--space-3);
             margin-bottom: var(--space-2); }
-.lib-head h1 { margin: 0; }
+.lib-head h1 { margin: 0; font-size: 30px; }
 .lib-filters { flex-wrap: wrap; margin: var(--space-4) 0 var(--space-6); }
 /* An empty library has no filters, and .row's display:flex outranks [hidden],
    so the row would otherwise keep its margins as a gap above 3d's sentence. */
@@ -353,7 +367,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   .hero h1 { font-size: 30px; line-height: 1.08; }
   .hero .lede { font-size: 14px; }
-  h1 { font-size: 26px; }
+  /* The two sized headings are named as well as h1, because a class beats an
+     element selector and they would otherwise keep their desktop size. */
+  h1, .lib-head h1, .player-title { font-size: 26px; }
 
   /* stack input + button, both 48px */
   .url-row { flex-direction: column; align-items: stretch; }
@@ -388,7 +404,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .player-right .seg { order: 2; }
   .player-speed { width: 100%; }          /* speed control drops to its own row */
   .player-body { grid-template-columns: 1fr; gap: var(--space-4); }
-  .player-body.no-chapters .transcript p { column-count: 1; }
+  .player-body.no-chapters .transcript { column-count: 1; }
   .chapter { padding: 12px 0; }
 
   .ep { padding: var(--space-3); gap: var(--space-3); border-radius: var(--radius-lg); }
