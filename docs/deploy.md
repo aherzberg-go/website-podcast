@@ -98,23 +98,38 @@ Why each of the unusual flags:
 
 ## 4. Let IAP reach the service, and let yourself in
 
+Paste these one at a time. `zsh` does not treat `#` as a comment when you paste
+it interactively, so a copied comment line comes back as `command not found: #` —
+harmless, but noisy.
+
+IAP calls the service as its own service agent, and nothing else may:
+
 ```bash
 NUM=$(gcloud projects describe go-de-internal-aherzberg --format='value(projectNumber)')
-
-# IAP calls the service as its own service agent; nothing else may.
-gcloud run services add-iam-policy-binding url-zu-podcast \
-  --region=europe-west4 \
-  --member="serviceAccount:service-$NUM@gcp-sa-iap.iam.gserviceaccount.com" \
-  --role=roles/run.invoker
-
-# The one human who may sign in.
-gcloud iap web add-iam-policy-binding \
-  --resource-type=cloud-run --service=url-zu-podcast --region=europe-west4 \
-  --member="user:YOUR-NAME@demo.goreply.de" \
-  --role=roles/iap.httpsResourceAccessor
 ```
 
-**If the last command fails or sign-in says "You don't have access":** by default
+```bash
+gcloud run services add-iam-policy-binding url-zu-podcast --region=europe-west4 --member="serviceAccount:service-$NUM@gcp-sa-iap.iam.gserviceaccount.com" --role=roles/run.invoker
+```
+
+Then the one human who may sign in — **substitute your real address**:
+
+```bash
+gcloud beta iap web add-iam-policy-binding --resource-type=cloud-run --service=url-zu-podcast --region=europe-west4 --member="user:YOUR.NAME@demo.goreply.de" --role=roles/iap.httpsResourceAccessor
+```
+
+`beta` is required. The stable track rejects `--resource-type=cloud-run` with
+*"Valid choices are [app-engine, backend-services, forwarding-rule]"* — Cloud Run
+as an IAP resource only exists on the beta track in SDK 556. Confirm the grant
+landed with:
+
+```bash
+gcloud beta iap web get-iam-policy --resource-type=cloud-run --service=url-zu-podcast --region=europe-west4
+```
+
+An empty result (just an `etag`) means nobody has access yet.
+
+**If the grant is refused, or sign-in says "You don't have access":** by default
 IAP only admits accounts in the same organisation as the project. If
 `demo.goreply.de` is a separate Workspace tenant, the OAuth consent screen has to
 be switched to *External* once, in the console, and the grant re-run. That is the
