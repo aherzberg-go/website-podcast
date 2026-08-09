@@ -354,3 +354,46 @@ npm — the project deliberately has none and still has none.
   of hanging. The fixture was deleted afterwards. The running card, which cannot
   be reached this way, was driven directly through `renderJob` and compared
   against the canvas source field by field.
+
+## Step 1 — first Cloud Run deploy, verified (2026-08-09)
+
+Service `url-zu-podcast` in europe-west4, IAP enabled directly on it (no load
+balancer), signed in with a `demo.goreply.de` account. Storage still the
+container's own disk, so episodes vanish with the instance — deliberate for this
+step.
+
+What the deployment proved that no local run could:
+
+- **A full article works end to end in the container**, so the dedicated runtime
+  service account's two grants (`roles/aiplatform.user` and
+  `roles/serviceusage.serviceUsageConsumer`) are sufficient. There is no
+  Text-to-Speech IAM role at all — verified against the live IAM API, no
+  `roles/texttospeech.*` exists — so enabling the API is the authorisation.
+- **Progress advances normally**, confirming `--no-cpu-throttling` is doing its
+  job. Without it the background thread is frozen between polls and synthesis
+  would never finish.
+- **Byte-range requests survive IAP.** Measured in the browser, on the deployed
+  service: `fetch('/audio/<key>', {headers:{Range:'bytes=0-1023'}})` →
+  `206`, `content-range: bytes 0-1023/2406764`, `audio/mpeg`. This is what the
+  player's seek UI and chapter clicks rest on, and it was the one fact
+  unverifiable from documentation.
+- **`curl` cannot test the deployed app.** Any request without a browser session
+  is answered by IAP itself (`x-goog-iap-generated-response: true`, a 36-byte
+  HTML body) and never reaches the app. Test from the browser console instead.
+  Usefully, this also demonstrates the service is genuinely sealed.
+- **Background audio on the phone works** — playback continues when leaving the
+  browser or locking the screen, with no Media Session work yet.
+- **The deduplication is visible and welcome**: a URL synthesized on the laptop
+  returned its existing audio instantly on the phone, at no cost. Consequence to
+  handle in step 3: a re-pasted URL never reaches the model, so old episodes will
+  keep their slug titles and lack chapters unless a deliberate regenerate path
+  exists.
+
+Two gcloud details that cost time:
+
+- `gcloud iap web add-iam-policy-binding --resource-type=cloud-run` is **beta
+  only** in SDK 556. The stable track answers *"Valid choices are [app-engine,
+  backend-services, forwarding-rule]"*.
+- Cloud Run reports two hostnames. The project-number form
+  (`url-zu-podcast-8380038506.europe-west4.run.app`) is the stable one to
+  bookmark.
