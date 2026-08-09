@@ -242,18 +242,18 @@
    paragraphs, and columns per paragraph would stack rather than flow. */
 .player-body.no-chapters { grid-template-columns: 1fr; }
 .player-body.no-chapters .transcript { column-count: 2; column-gap: var(--space-8); }
-.player-body.no-chapters .transcript p + p { margin-top: var(--space-3); }
-.transcript p + p { margin-top: var(--space-3); }
-.chapter { cursor: pointer; }
 
+/* Clicking a chapter seeks to it, so it has to look clickable. */
 .chapter { display: flex; gap: var(--space-3); padding: 10px 0; font-size: 14px;
-           border-bottom: 1px solid var(--color-divider); }
+           border-bottom: 1px solid var(--color-divider); cursor: pointer; }
 .chapter:last-child { border-bottom: 0; }
 .chapter time { color: var(--color-neutral-600); font-variant-numeric: tabular-nums; }
 .chapter.is-current { color: var(--color-accent-700); font-weight: 600; }
 .chapter.is-current time { color: inherit; }
 
 .transcript p { margin: 0; font-size: 14px; line-height: 1.75; color: var(--color-neutral-800); }
+/* The narration is many paragraphs, not the canvas's single placeholder one. */
+.transcript p + p { margin-top: var(--space-3); }
 
 /* ---------- library ---------- */
 
