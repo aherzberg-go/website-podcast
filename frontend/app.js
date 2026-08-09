@@ -94,6 +94,28 @@ async function postJson(path, body) {
   return payload;
 }
 
+/* The read side. Returns null rather than throwing: every caller here draws an
+   empty or "gone" state for a missing episode, and none of them wants a
+   different branch for "the server is down" than for "no such record". */
+async function getJson(path) {
+  try {
+    const response = await fetch(path);
+    if (!response.ok) return null;
+    return await response.json();
+  } catch (err) {
+    return null;
+  }
+}
+
+async function deleteJson(path) {
+  try {
+    const response = await fetch(path, { method: 'DELETE' });
+    return response.ok;
+  } catch (err) {
+    return false;
+  }
+}
+
 /* ---------- German formatting -------------------------------------------- */
 
 // One formatter, built once: constructing an Intl formatter costs far more
@@ -124,33 +146,224 @@ function duration(seconds) {
   return m ? `${m} min ${s} s` : `${s} s`;
 }
 
+/* mm:ss, the player's and the library's clock. Hours roll into the minutes
+   rather than adding a third field: nothing here can exceed 30 minutes. */
+function clock(seconds) {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}`
+       + `:${String(total % 60).padStart(2, '0')}`;
+}
+
+/* "2 h 51 min" for the library summary; minutes alone below the hour. */
+function hoursAndMinutes(seconds) {
+  const minutes = Math.round((seconds || 0) / 60);
+  const h = Math.floor(minutes / 60);
+  return h ? `${h} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+function megabytes(bytes) {
+  return `${COUNT.format(Math.round((bytes || 0) / 1e6))} MB`;
+}
+
+// "heute", "gestern", then a real date — the shape 1f shows in its meta line.
+const DAY = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long' });
+const FULL_DAY = new Intl.DateTimeFormat('de-DE',
+  { day: 'numeric', month: 'long', year: 'numeric' });
+
+function daysAgo(created) {
+  const then = new Date(created);
+  if (Number.isNaN(then.getTime())) return null;
+  const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((midnight(new Date()) - midnight(then)) / 86400000);
+}
+
+function shortDate(created) {
+  const days = daysAgo(created);
+  if (days === null) return '';
+  if (days === 0) return 'heute';
+  if (days === 1) return 'gestern';
+  return DAY.format(new Date(created));
+}
+
+function longDate(created) {
+  const then = new Date(created);
+  return Number.isNaN(then.getTime()) ? '' : FULL_DAY.format(then);
+}
+
 /* ---------- playback ----------------------------------------------------- */
 
 /* The one <audio> element is never moved. It stays where index.html puts it —
    outside every <section> and outside #job-slot — because every render replaces
    that slot's whole subtree, and an element carried in there is taken out of
-   the document with it, which stops playback dead. Starting an episode only
-   changes the source and reveals the bar. */
-function play(audioId) {
-  $('#audio-error').hidden = true;
-  audio.src = `/audio/${audioId}`;
-  audio.controls = true;
-  playbar.hidden = false;
-  // The bar sits below the page's last paragraph, so on a short screen it can
-  // open out of sight. 'nearest' does nothing when it is already visible.
-  playbar.scrollIntoView({ block: 'nearest' });
-  audio.play().catch(() => {});   // a blocked autoplay is not an error here
+   the document with it, which stops playback dead. */
+
+/* What is playing, in one place.
+
+   The library marks a row with it, the player draws from it, and the mobile
+   mini-player will read the same object. Owning this inside the player screen
+   would mean moving it the moment a second screen needs it. */
+const nowPlaying = { key: null, episode: null, playing: false };
+
+const POSITIONS_KEY = 'url-zu-podcast:positions';
+const SPEED_KEY = 'url-zu-podcast:speed';
+
+const listeners = [];
+
+/* Screens register here instead of polling the audio element, so a screen that
+   is not on display costs nothing. */
+function onPlaybackChange(fn) {
+  listeners.push(fn);
 }
 
-/* Without this a failed load is completely silent: the controls appear, the
-   play button does nothing, and nothing says why. The likely cause is a file
-   that is no longer there — which is the normal state of affairs on a Cloud Run
-   instance that has been restarted. */
+function emitPlaybackChange() {
+  for (const fn of listeners) fn(nowPlaying);
+}
+
+function readPositions() {
+  try {
+    return JSON.parse(localStorage.getItem(POSITIONS_KEY)) || {};
+  } catch {
+    return {};                       // unreadable is the same as unknown
+  }
+}
+
+function positionOf(key) {
+  const seconds = readPositions()[key];
+  return typeof seconds === 'number' ? seconds : 0;
+}
+
+function rememberPosition(key, seconds) {
+  const positions = readPositions();
+  positions[key] = seconds;
+  try {
+    localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions));
+  } catch { /* a full quota is not worth interrupting playback for */ }
+}
+
+function forgetPosition(key) {
+  const positions = readPositions();
+  delete positions[key];
+  try {
+    localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions));
+  } catch { /* see above */ }
+}
+
+// The offered rates, and the one the .seg draws as checked on arrival.
+const SPEEDS = [1, 1.25, 1.5, 2];
+
+function speed() {
+  return Number(localStorage.getItem(SPEED_KEY)) || 1;
+}
+
+function setSpeed(rate) {
+  localStorage.setItem(SPEED_KEY, String(rate));
+  audio.playbackRate = rate;
+}
+
+/* Load an episode and start it, resuming where it was left. */
+function startEpisode(episode) {
+  $('#audio-error').hidden = true;
+  playbar.hidden = true;
+  if (nowPlaying.key !== episode.key) {
+    nowPlaying.key = episode.key;
+    nowPlaying.episode = episode;
+    audio.src = `/audio/${episode.key}`;
+    const resume = positionOf(episode.key);
+    // A position at the very end would restart at the end; treat a finished
+    // episode as one to hear again.
+    audio.currentTime = resume > 0 && resume < episode.duration - 2 ? resume : 0;
+  }
+  audio.playbackRate = speed();
+  describeToTheSystem(episode);
+  audio.play().catch(() => {});      // a blocked autoplay is not an error here
+  emitPlaybackChange();
+}
+
+/* Everything a screen needs to hand to <audio> without reaching for it. */
+function togglePlay() {
+  if (audio.paused) audio.play().catch(() => {});
+  else audio.pause();
+}
+
+function seekTo(seconds) {
+  if (!nowPlaying.key) return;
+  audio.currentTime = Math.min(
+    nowPlaying.episode ? nowPlaying.episode.duration : seconds,
+    Math.max(0, seconds));
+  emitPlaybackChange();
+}
+
+/* The deleted episode was the one playing. Nothing to resume and nothing to
+   fetch, so the element is emptied rather than left pointing at a 404. */
+function stopEpisode() {
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  nowPlaying.key = null;
+  nowPlaying.episode = null;
+  nowPlaying.playing = false;
+  playbar.hidden = true;
+  emitPlaybackChange();
+}
+
+audio.addEventListener('play', () => { nowPlaying.playing = true; emitPlaybackChange(); });
+audio.addEventListener('pause', () => { nowPlaying.playing = false; emitPlaybackChange(); });
+audio.addEventListener('ended', () => { nowPlaying.playing = false; emitPlaybackChange(); });
+audio.addEventListener('loadedmetadata', emitPlaybackChange);
+
+/* Every screen that draws playback state is told here; each one updates only
+   what moved, because this fires several times a second. The resume point is
+   written far more rarely than that — a write per frame for no gain. */
+let lastRemembered = 0;
+audio.addEventListener('timeupdate', () => {
+  if (!nowPlaying.key) return;
+  emitPlaybackChange();
+  if (audio.currentTime - lastRemembered > 5 || audio.currentTime < lastRemembered) {
+    lastRemembered = audio.currentTime;
+    rememberPosition(nowPlaying.key, audio.currentTime);
+  }
+});
+audio.addEventListener('pause', () => {
+  if (nowPlaying.key) rememberPosition(nowPlaying.key, audio.currentTime);
+});
+
+/* Lock-screen title and transport buttons. Verified: iOS Safari has supported
+   this in full since version 15. Feature-detected, because where it is missing
+   the page must simply carry on — background playback already works without it;
+   this only makes the lock screen say which episode rather than which page. */
+function describeToTheSystem(episode) {
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: episode.title,
+    artist: episode.host,
+    album: 'URL zu Podcast',
+  });
+  const handlers = {
+    play: () => audio.play(),
+    pause: () => audio.pause(),
+    seekbackward: () => { audio.currentTime = Math.max(0, audio.currentTime - 15); },
+    seekforward: () => { audio.currentTime = Math.min(audio.duration, audio.currentTime + 30); },
+    seekto: (details) => { audio.currentTime = details.seekTime; },
+  };
+  for (const [action, handler] of Object.entries(handlers)) {
+    try {
+      navigator.mediaSession.setActionHandler(action, handler);
+    } catch { /* an action this browser does not know is not a problem */ }
+  }
+}
+
+/* Without this a failed load is completely silent: the play button does
+   nothing, and nothing says why. The likely cause is a file that is no longer
+   there — which is the normal state of affairs on a Cloud Run instance that has
+   been restarted. #playbar is only ever revealed for this: it holds the audio
+   element, which is invisible without controls, and this one line. */
 audio.addEventListener('error', () => {
+  if (!audio.getAttribute('src')) return;   // emptied by stopEpisode, not broken
   const line = $('#audio-error');
   line.textContent = 'Die Folge lässt sich nicht laden. Vermutlich liegt die Datei '
                    + 'nicht mehr auf dem Server — ein neuer Lauf erzeugt sie wieder.';
   line.hidden = false;
+  playbar.hidden = false;
 });
 
 /* ---------- form state --------------------------------------------------- */
@@ -716,8 +929,16 @@ function renderDone(job) {
   card.append(decorativeWave(audioId || 'x'));
 
   const actions = el('div', 'row');
+  // 3a: "Anhören" goes to the player, which is where the waveform, the chapters
+  // and the transcript are. Starting the audio before navigating means the tap
+  // that started it is the one the browser sees, which is what keeps autoplay
+  // allowed on a phone.
   const listen = el('button', 'btn btn-primary', 'Anhören');
-  listen.addEventListener('click', () => play(audioId));
+  listen.addEventListener('click', async () => {
+    const episode = await getJson(`/episodes/${audioId}`);
+    if (episode) startEpisode(episode);
+    location.hash = `#folge/${audioId}`;
+  });
   actions.append(listen);
 
   // "MP3 laden", not the canvas's "WAV laden": /audio serves audio/mpeg since
