@@ -57,6 +57,12 @@ class Episode:
     # Empty when the model emitted no markers; never render an empty list as a
     # chapter block.
     chapters: list[dict] = field(default_factory=list)
+    # The narration as spoken, markers already stripped. On the record rather
+    # than only in the scratch cache, because the cache does not survive a
+    # container restart and the player's read-along panel would be blank. About
+    # 10-30 KB; a Firestore document holds 1 MiB, and the episode-length ceiling
+    # caps a narration well below that.
+    text: str = ""
 
 
 _FIELD_NAMES = {f.name for f in fields(Episode)}

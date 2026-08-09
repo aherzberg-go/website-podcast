@@ -101,6 +101,14 @@ def test_the_markers_are_not_in_the_text_that_gets_synthesized(
     assert "[[" not in (job.text or "")
 
 
+def test_the_stored_episode_carries_the_narration(stub_pipeline):
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+    episode = store.load_meta(job.audio_id)
+    assert episode.text == job.text
+    assert "[[" not in episode.text          # markers stripped, as spoken
+
+
 def test_chapters_get_timestamps_from_the_measured_chunk_durations(stub_pipeline):
     stub_pipeline["text"] = MARKED
     job = jobs.create()

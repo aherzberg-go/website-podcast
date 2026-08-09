@@ -334,6 +334,7 @@ def _synthesize_and_store(
             peaks=encode.peaks(wav),
             chunk_seconds=chunk_seconds,
             chapters=chapters,
+            text=parsed.text,
         )
         store.save_meta(episode)
     except BaseException:
