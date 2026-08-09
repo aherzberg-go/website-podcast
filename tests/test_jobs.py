@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from backend import cache, config, errors, jobs, store
+from backend import cache, config, errors, jobs, pricing, store
 from tests.conftest import make_wav, wav_saying
 
 
@@ -20,6 +20,22 @@ def run_in_thread(job, url, voice="Iapetus", confirm=False) -> threading.Thread:
     )
     thread.start()
     return thread
+
+
+@pytest.fixture(autouse=True)
+def impatient_approval(monkeypatch):
+    """Nobody is going to click, so do not wait half an hour to find out.
+
+    Autouse: a test that forgets `confirm=False` otherwise parks on
+    `job.approved.wait(1800)` and the whole suite hangs silently — there is no
+    pytest-timeout here to cut it short. With this it fails in a second, saying
+    the job was cancelled, which points straight at the missing flag.
+
+    Five seconds rather than one: the approval tests answer within a few tens of
+    milliseconds, but a loaded machine should not be able to time one of them
+    out and turn a real pass into a spurious cancellation.
+    """
+    monkeypatch.setattr(config, "CONFIRM_TIMEOUT_SECONDS", 5.0)
 
 
 @pytest.fixture
@@ -781,9 +797,17 @@ def test_the_wait_for_a_click_is_not_counted_as_work(stub_pipeline):
     assert jobs.snapshot(job)["elapsed"] < 0.3
 
 
+def narration_of(seconds: float) -> str:
+    """A narration the ceiling will measure as roughly `seconds` of audio.
+
+    Built through pricing.longest_seconds' own rate, so these stay on the
+    intended side of the limit if either the rate or the ceiling moves.
+    """
+    return "Wort " * round(seconds / 60 * pricing.SLOWEST_WORDS_PER_MINUTE)
+
+
 def over_the_ceiling() -> str:
-    """A narration comfortably past config.MAX_EPISODE_SECONDS."""
-    return "Wort " * int(config.MAX_EPISODE_SECONDS / 60 * 200)
+    return narration_of(config.MAX_EPISODE_SECONDS * 1.5)
 
 
 def test_an_article_over_the_ceiling_is_refused_before_any_speech(stub_pipeline):
@@ -798,16 +822,6 @@ def test_an_article_over_the_ceiling_is_refused_before_any_speech(stub_pipeline)
     assert stub_pipeline["synth"] == 0
 
 
-def test_the_ceiling_still_refuses_when_confirmation_is_switched_off(stub_pipeline):
-    # The whole point of a hard limit: the dialog can be suppressed, and then
-    # nothing else is watching.
-    stub_pipeline["text"] = over_the_ceiling()
-    job = jobs.create()
-    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
-    assert job.state == "error"
-    assert stub_pipeline["synth"] == 0
-
-
 def test_an_article_over_the_ceiling_is_never_offered_for_approval(stub_pipeline):
     # Refused, not offered: approving something the app will not build is a
     # click that can only end in an error card.
@@ -819,19 +833,26 @@ def test_an_article_over_the_ceiling_is_never_offered_for_approval(stub_pipeline
     assert stub_pipeline["synth"] == 0
 
 
-def test_the_refusal_says_how_long_the_article_was(stub_pipeline):
+def test_the_refusal_hands_the_card_the_numbers_that_explain_it(stub_pipeline):
+    # The card says "bis zu N Minuten · Grenze M Minuten" and must not work
+    # either figure out for itself — a mirrored rate goes stale silently.
     stub_pipeline["text"] = over_the_ceiling()
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
-    # The card needs the numbers to explain itself; they are already on the job.
-    assert job.words > 0
-    assert jobs.snapshot(job)["words"] == job.words
+
+    payload = jobs.snapshot(job)
+    assert payload["ceiling_seconds"] == config.MAX_EPISODE_SECONDS
+    assert payload["longest_seconds"] > payload["ceiling_seconds"]
 
 
-def test_an_article_inside_the_ceiling_is_not_refused(stub_pipeline):
+def test_an_article_just_inside_the_ceiling_is_not_refused(stub_pipeline):
+    # The other side of the boundary, not merely a short article: this one is
+    # long enough that a ceiling off by more than 10% would turn it away.
+    stub_pipeline["text"] = narration_of(config.MAX_EPISODE_SECONDS * 0.9)
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
     assert job.state == "done"
+    assert jobs.snapshot(job)["longest_seconds"] < config.MAX_EPISODE_SECONDS
 
 
 def test_a_second_job_synthesizes_while_the_first_is_still_fetching(monkeypatch):
@@ -874,10 +895,19 @@ def test_a_second_job_synthesizes_while_the_first_is_still_fetching(monkeypatch)
     second.join(timeout=5)
 
 
-def test_the_clock_does_not_run_while_a_job_is_queued(monkeypatch, stub_pipeline):
-    # `elapsed` is divided by the chunks done to project a finishing time, and
-    # is shown as how long the episode took. Counting a queue wait into it would
-    # inflate both.
+def test_a_job_parked_at_the_gate_says_so_and_stops_its_clock(
+    monkeypatch, stub_pipeline
+):
+    # Two claims about the same moment, so one blocked gate to set it up.
+    #
+    # It has to SAY it is waiting: the gate sits after the fetch, so a queued job
+    # has narration, a clock and a progress bar exactly like a working one, and
+    # the card would otherwise promise "Synthese wird vorbereitet" for the whole
+    # wait.
+    #
+    # And the clock must not run: `elapsed` is divided by the chunks done to
+    # project a finishing time and is shown as how long the episode took, so a
+    # queue wait counted into it would inflate both.
     inside = threading.Event()
     release = threading.Event()
 
@@ -893,15 +923,19 @@ def test_the_clock_does_not_run_while_a_job_is_queued(monkeypatch, stub_pipeline
     waiter = run_in_thread(waiting, "https://example.com/queued")
     time.sleep(0.5)
 
-    # Its own fetch counts as work; the half second spent at the gate does not.
+    parked = jobs.snapshot(waiting)
+    assert parked["queued"] is True
     assert waiting.stage == jobs.STAGES["queued"]
-    assert jobs.snapshot(waiting)["elapsed"] < 0.3
+    # Its own fetch counts as work; the half second spent at the gate does not.
+    assert parked["elapsed"] < 0.3
 
     release.set()
     blocker.join(5)
     waiter.join(5)
+    finished = jobs.snapshot(waiting)
+    assert finished["queued"] is False
     # And once it does run, it measures its own work, not the wait before it.
-    assert jobs.snapshot(waiting)["elapsed"] < 0.3
+    assert finished["elapsed"] < 0.3
 
 
 def test_a_failing_job_still_lets_the_next_one_through(monkeypatch, stub_pipeline):
@@ -953,32 +987,3 @@ def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):
     key = store.audio_key("https://example.com/a", "Iapetus", "de")
     assert not store.has_audio(key)
     assert store.load_meta(key) is None
-
-
-def test_a_job_waiting_at_the_gate_says_so_rather_than_leaving_it_to_be_guessed(
-    monkeypatch, stub_pipeline
-):
-    # The gate sits after the fetch, so a queued job has narration, a clock and
-    # a progress bar exactly like a working one. Without this flag the card
-    # would promise "Synthese wird vorbereitet" for the whole wait.
-    inside = threading.Event()
-    release = threading.Event()
-
-    def gated_synth(chunks, voice, language="de", **kwargs):
-        inside.set()
-        release.wait(5)
-        return [make_wav(1.0, value=0)]
-
-    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", gated_synth)
-    blocker = run_in_thread(jobs.create(), "https://example.com/slow")
-    assert inside.wait(5)
-    waiting = jobs.create()
-    waiter = run_in_thread(waiting, "https://example.com/queued")
-    time.sleep(0.3)
-
-    assert jobs.snapshot(waiting)["queued"] is True
-
-    release.set()
-    blocker.join(5)
-    waiter.join(5)
-    assert jobs.snapshot(waiting)["queued"] is False

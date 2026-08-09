@@ -141,11 +141,13 @@
 /* The canvas draws the done card's waveform shorter than the player's. */
 .job.is-done .wf { height: 34px; }
 
-/* The canvas gives the job card's actions a real hit area (44px on 3a, 40px
-   on 3b); app.css set none, so they fell back to the .btn default of ~36px —
-   under the 44px floor at mobile widths. One height everywhere is 4px taller
-   than 3b's error buttons and keeps the floor without a second breakpoint. */
-.job .row .btn { min-height: 44px; }
+/* The canvas gives the job card's actions and the dialog's a real hit area
+   (44px on 3a and 3c, 40px on 3b); app.css set none, so they fell back to the
+   .btn default of ~36px — under the 44px floor at mobile widths. One height
+   everywhere is 4px taller than 3b's error buttons and keeps the floor without
+   a second breakpoint. One rule for both, so raising it is one edit. */
+.job .row .btn,
+#approve .dialog-actions .btn { min-height: 44px; }
 
 /* On .job, not only on .job.is-error: the unknown-state card carries a hint
    paragraph too, and .card's flex gap already does the spacing. */
@@ -195,10 +197,6 @@
   font-size: 13px;
   color: var(--color-neutral-700);
 }
-
-/* The canvas gives both buttons a real hit area. Same floor as the job card's
-   actions, and it is what keeps them tappable at 390px. */
-#approve .dialog-actions .btn { min-height: 44px; }
 
 /* ---------- playback ---------- */
 

@@ -188,9 +188,12 @@ spent.
 asks a different question — "what is the worst this could turn into" — and so
 refuses by `pricing.SLOWEST_WORDS_PER_MINUTE` (100), below the slowest narration
 yet measured. Sharing one rate meant a 30-minute limit admitting a 38-minute
-episode, because a safety limit built on an optimistic rate is not a limit. The
-frontend mirrors both constants (`WORDS_PER_MINUTE`, `CEILING_WORDS_PER_MINUTE`
-in `app.js`), so a change here is two edits, not one.
+episode, because a safety limit built on an optimistic rate is not a limit.
+
+The ceiling's arithmetic stays on the server: `/status` carries
+`longest_seconds` and `ceiling_seconds`, so the refusal card states the policy
+it was handed rather than a copy of it. Only the estimate's rate is mirrored
+into `app.js`, for the one sentence in the dialog that names a length.
 
 ## Decisions with non-obvious reasoning
 
