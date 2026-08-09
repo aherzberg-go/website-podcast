@@ -1,8 +1,9 @@
 # Deploying to Cloud Run
 
-First deploy is deliberately thin: the app still stores episodes on the
-container's own disk, so **episodes disappear when the container stops**. That is
-expected. The bucket and Firestore come next, once this works.
+Episodes live in a Cloud Storage bucket and Firestore, so they survive the
+container. Sections 6 and 7 are what makes that true; without a `GCS_BUCKET` set
+the service now **refuses to start** rather than filing episodes on a disk that
+vanishes.
 
 Project `go-de-internal-aherzberg`, region `europe-west4`, sign-in with a
 `demo.goreply.de` account.
@@ -27,7 +28,9 @@ gcloud services enable \
   cloudbuild.googleapis.com \
   artifactregistry.googleapis.com \
   logging.googleapis.com \
-  iap.googleapis.com
+  iap.googleapis.com \
+  storage.googleapis.com \
+  firestore.googleapis.com
 ```
 
 `texttospeech.googleapis.com` is load-bearing in an unusual way: there is no IAM
@@ -59,8 +62,9 @@ gcloud projects add-iam-policy-binding go-de-internal-aherzberg \
   --role="roles/serviceusage.serviceUsageConsumer" --condition=None
 ```
 
-Storage and Firestore roles are deliberately absent — nothing writes to either
-yet.
+The storage and Firestore roles are granted in section 6, after the bucket
+exists — `roles/storage.objectUser` is granted **on the bucket**, not on the
+project.
 
 ## 3. Deploy
 
@@ -75,8 +79,12 @@ gcloud beta run deploy url-zu-podcast \
   --min-instances=0 \
   --max-instances=1 \
   --memory=1Gi \
-  --set-env-vars GOOGLE_CLOUD_PROJECT=go-de-internal-aherzberg,GOOGLE_CLOUD_LOCATION=global,GOOGLE_GENAI_USE_VERTEXAI=True
+  --set-env-vars GOOGLE_CLOUD_PROJECT=go-de-internal-aherzberg,GOOGLE_CLOUD_LOCATION=global,GOOGLE_GENAI_USE_VERTEXAI=True,GCS_BUCKET=go-de-internal-aherzberg-podcast
 ```
+
+Create the bucket first (section 6) — with `GCS_BUCKET` unset the container
+exits at startup on purpose, and with it set but the roles missing every episode
+write fails.
 
 Why each of the unusual flags:
 
@@ -165,17 +173,97 @@ Logs, most recent first:
 gcloud run services logs read url-zu-podcast --region=europe-west4 --limit=50
 ```
 
-**One error message lies.** Any authorisation failure currently reports
-*"Google credentials expired. Please run: gcloud auth application-default
-login"* with a button to copy that command. Deployed, that command cannot help —
-the container uses its own service account, which does not expire. If you see
-it, the real cause is a missing role or a disabled API from steps 1–2. Fixing
-that message is the first item of the next step.
+**The auth error used to lie; now only half of it can.** A 403 deployed now
+reports *"The server is not allowed to call this Google API"* — a missing role
+or a disabled API from sections 1, 2 and 6. Only a 401 still says *"Google
+credentials expired. Please run: gcloud auth application-default login"*, which
+is right on a laptop and cannot happen in the container: it runs as a service
+account, which does not expire. If you somehow see the expired-credentials card
+on the deployed service, do not run that command — look for the real cause.
+
+**A permission error from the bucket looks like a broken login.** The runtime
+account holds `roles/storage.objectUser`, which allows objects but not
+`storage.buckets.get`. The code never asks the bucket about itself for exactly
+this reason; if you add code that calls `get_bucket()`, `bucket.exists()` or
+`blob.reload()`, it will 403 and the message will point you at credentials that
+are fine.
+
+## 6. The episode bucket and Firestore
+
+Without these, episodes go nowhere durable — the whole point of this section.
+
+```bash
+gcloud storage buckets create gs://go-de-internal-aherzberg-podcast --location=europe-west4 --uniform-bucket-level-access --public-access-prevention
+```
+
+Soft delete stays at its 7-day default. That is the only thing standing between
+an accidental delete and paying for the synthesis again.
+
+Firestore uses the **existing** `(default)` database (`europe-west1`, Native
+mode). Do **not** create a second one: a project gets one free tier and it goes
+to whichever database was created first. Confirm it, and protect it — the
+database is shared with whatever else lives in this project:
+
+```bash
+gcloud firestore databases list --format='table(name,locationId,type)'
+```
+
+```bash
+gcloud firestore databases update --database='(default)' --delete-protection
+```
+
+The collection is `podcast_episodes`, deliberately specific for the same reason.
+
+Then the two roles the runtime account needs. `roles/storage.objectUser` is
+granted **on the bucket**, not the project, and deliberately does not include
+`storage.buckets.get`:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://go-de-internal-aherzberg-podcast --member="serviceAccount:podcast-run@go-de-internal-aherzberg.iam.gserviceaccount.com" --role=roles/storage.objectUser
+```
+
+```bash
+gcloud projects add-iam-policy-binding go-de-internal-aherzberg --member="serviceAccount:podcast-run@go-de-internal-aherzberg.iam.gserviceaccount.com" --role=roles/datastore.user --condition=None
+```
+
+## 7. Redeploying an already-configured service
+
+```bash
+gcloud beta run deploy url-zu-podcast --source . --region europe-west4 --update-env-vars GCS_BUCKET=go-de-internal-aherzberg-podcast
+```
+
+`--update-env-vars`, never `--set-env-vars`: the latter drops the three
+variables set in section 3.
+
+Then confirm the point of it all:
+
+1. Make one real episode (~0,15–0,25 €).
+2. `gcloud storage ls gs://go-de-internal-aherzberg-podcast/episodes/` shows one
+   object.
+3. The Firestore console shows one `podcast_episodes` document carrying the
+   narration text.
+4. Force a new revision, then reload the site and play the episode again:
+   ```bash
+   gcloud run services update url-zu-podcast --region=europe-west4 --update-env-vars WAKE=1
+   ```
+   Before this step the audio would have been gone.
+5. Seeking still works — in the browser console on the deployed site, with a real
+   episode key:
+   ```javascript
+   fetch('/audio/PASTE_KEY', {headers: {Range: 'bytes=0-1023'}}).then(r => console.log(r.status, r.headers.get('content-range')))
+   ```
+   Expect `206` and a `content-range`. The audio is fetched from the bucket into
+   the container's own scratch precisely so this keeps working.
+6. `GET /export` in the browser returns the records — that is the backup. Save
+   the file somewhere; a lost Firestore document takes the title and the creation
+   date with it, and those exist nowhere else.
 
 ## Not in this deploy, on purpose
 
-- The bucket and Firestore — next step.
 - Verifying the signed identity token IAP sends. Two locks already stand between
-  the internet and the app; this is the third, and it belongs with the storage
-  work.
+  the internet and the app.
+- Scheduled Firestore backups. `GET /export` plus a saved file is the
+  proportionate answer for a few hundred sub-kilobyte records.
+- Moving the per-chunk audio cache to the bucket. A job killed mid-synthesis
+  re-pays; the chunk cache stays local and ephemeral.
 - Any spending guard beyond the estimate shown before synthesis.

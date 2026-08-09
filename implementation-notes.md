@@ -27,6 +27,28 @@ repository had none.
 **Conservative choice:** create the branch `feat/url-to-podcast` off the unborn
 HEAD and work there. Still off `main`, no history to lose.
 
+### Step 2 — bucket and Firestore (2026-08-09)
+
+**S2-1 — The fail-fast had no test in the plan.** `config.py` raises on import
+when `ON_CLOUD_RUN` and no `GCS_BUCKET`, and the plan's verification list asks
+for that behaviour without saying how to check it. Added a test that reloads the
+module with `K_SERVICE` set, then reloads it back — the standard way to exercise
+an import-time check.
+
+**S2-2 — `store.audio_path` stays public.** The plan calls it "internal to the
+filesystem half", but `tests/test_store.py` asserts on it to prove episodes stay
+out of the scratch directory. Renaming it would have cost that test for nothing;
+no `backend/` module outside `store.py` calls it any more, which is what the
+plan's grep actually checks. (That grep does report one hit: a prose mention of
+`config.STORE_DIR` in `cache.py`'s docstring, not a code reference.)
+
+**S2-3 — Two IAM grants could not be run from here.** The bucket, the Firestore
+delete protection and the two APIs are done. `roles/storage.objectUser` on the
+bucket and `roles/datastore.user` on the project were refused by this
+environment's permission gate, so the deploy is not done either — deploying with
+`GCS_BUCKET` set but no roles would fail every episode write. Both commands are
+in `docs/deploy.md` and have to be run by hand.
+
 ### Step 4 — cost gate and episode-length ceiling (2026-08-09)
 
 **S4-1 — The clock had to learn to stop.** The plan moves the one-at-a-time gate
@@ -626,3 +648,93 @@ either is two edits.
   again, and says the text is still cached.
 - **`too_long` gets no retry button.** The same article is the same length, so
   a retry could only fail identically; the card offers a different URL instead.
+
+## Step 2 — episodes to a bucket and Firestore (2026-08-09)
+
+Code complete and tested; the cloud resources are half-created and **the deploy
+has not happened** — see "What is still to do" at the end.
+
+### The narration now lives on the episode record
+
+`Episode.text` holds the narration as spoken, markers already stripped. Before
+this it existed only in the scratch cache, keyed by URL and language — and
+scratch is an in-memory filesystem on Cloud Run, thrown away with the instance.
+So a library episode's read-along transcript would have been blank after every
+restart, on exactly the episodes that were worth keeping. Doing it before the
+Firestore work means the document has its final shape from the first write.
+
+Size is not a concern: 10–30 KB against Firestore's 1 MiB document limit, and
+the 30-minute episode ceiling caps a narration well below that.
+
+### Audio is served by the app, not by a signed URL
+
+A signed URL works for anyone holding it, without signing in, until it expires —
+which would put episode audio outside the IAP gate that the whole deployment is
+built around. The two advantages usually claimed for signed URLs do not exist
+here: egress costs the same from the bucket or from the container, and
+byte-range seeking works either way.
+
+So `store.local_audio(key)` fetches the object once into instance-local scratch
+and hands back a real path, which goes to the same `FileResponse` that already
+answers Range requests with 206. Seeking keeps working with no new code. The
+scratch is capped at `config.AUDIO_SCRATCH_MB` (200 MB) and pruned
+oldest-first, never evicting the file currently being served — unbounded, twenty
+episodes in one session would add 160 MB on top of a synthesis that already peaks
+near 600 MB. **Raising that cap means raising `--memory` too.**
+
+### The trap: never ask the bucket about itself
+
+The runtime service account gets `roles/storage.objectUser`, which permits
+reading, writing and deleting objects but **not** `storage.buckets.get`. So
+`client.get_bucket()`, `bucket.exists()` and `blob.reload()` all fail — with a
+permission error that reads exactly like a credentials problem. `store_cloud.py`
+constructs a bucket reference with `client.bucket(name)` and goes straight to
+blobs, and the module docstring says so, because the failure mode is
+indistinguishable from a broken login.
+
+### A 403 no longer claims the login expired
+
+`tts_agent` used to turn both 401 and 403 into "Google credentials expired.
+Please run: gcloud auth application-default login". Deployed that is wrong three
+times over: the service account does not expire, the command cannot be run in a
+container, and the real cause is a missing role or a disabled API. A 401 is still
+an expired credential everywhere; a 403 now reports a permission problem when
+`K_SERVICE` is set (Cloud Run) and keeps the old message on a laptop, where a
+stale ADC session really is the usual cause. The new error card carries no
+"copy the command" button, because there is no command to copy.
+
+### `GET /export` is the backup story
+
+Deleted bucket objects come back for seven days, and everything measured from the
+audio — peaks, duration, size, chunk durations — can be recomputed. A lost
+Firestore document cannot be: the title and the creation date exist nowhere else.
+`/export` returns every record as one JSON document, newest first. Scheduled
+Firestore backups were rejected as disproportionate for a few hundred
+sub-kilobyte records.
+
+### Where episodes live is decided by one variable
+
+`GCS_BUCKET` set → bucket and Firestore; empty → `backend/episodes/`. One setting
+rather than a separate on/off flag, so the two cannot disagree. Paired with a
+refusal to start: on Cloud Run with no bucket configured, `config.py` raises at
+import rather than silently filing episodes on a disk that vanishes.
+
+The cloud SDKs are imported lazily inside `store._cloud()`, so a local run never
+loads them and the test suite (285 tests, ~4 s, still offline) cannot reach a
+network even by accident — `conftest.py` forces `GCS_BUCKET` empty on top of
+that.
+
+### What is still to do
+
+Done: the bucket `gs://go-de-internal-aherzberg-podcast` (europe-west4, uniform
+access, public access prevention), Firestore delete protection on the existing
+`(default)` database, and the `storage`/`firestore` APIs.
+
+Not done — refused by this environment's permission gate, so they have to be run
+by hand, and **the redeploy must wait until they are**: the two IAM grants in
+step 6 of `docs/deploy.md`. Deploying with `GCS_BUCKET` set but the roles missing
+would fail every episode write with the (now honest) permission error.
+
+Nothing has been verified against the real service yet: no episode has been made
+since the change, so the claim this whole step exists to make — an episode still
+plays after the container has been replaced — is untested.
