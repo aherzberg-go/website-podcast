@@ -181,25 +181,24 @@ def _narration(url: str, language: str) -> tuple[str, bool]:
 
 
 def _synthesize_and_store(
-    job: Job,
-    url: str,
-    voice: str,
-    language: str,
-    parsed: narration.Narration,
-    audio_id: str,
+    job: Job, parsed: narration.Narration, audio_id: str
 ) -> store.Episode:
     """Step B and everything after it: speak the text, encode it, store it.
 
     Separate from run() only for shape. run() is then a short sequence of
     statements, and the progress bookkeeping that belongs to synthesis lives
     next to the synthesis rather than four indents deep inside a try block.
+
+    What the job was asked to do — url, voice, language — is read off the job
+    rather than passed alongside it, so there is no way to hand this function a
+    language that disagrees with the one on the record.
     """
     # Per chapter, not over the whole text: a chunk that spanned a chapter
     # boundary would put that boundary somewhere inside a measured duration,
     # and its timestamp could then only be estimated.
     chunks, chapter_chunks = narration.chunk_by_chapter(parsed)
     job.chunks_total = len(chunks)
-    logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), voice)
+    logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), job.voice)
 
     span = 1 - _FETCH_SHARE - _ENCODE_SHARE
 
@@ -211,7 +210,7 @@ def _synthesize_and_store(
     job.stage = STAGES["synthesizing"].format(done=0, total=len(chunks))
     job.progress = _FETCH_SHARE
     blobs = tts_agent.synthesize_all(
-        chunks, voice, language, on_progress=report, scope=audio_id
+        chunks, job.voice, job.language, on_progress=report, scope=audio_id
     )
 
     job.stage = STAGES["encoding"]
@@ -229,10 +228,8 @@ def _synthesize_and_store(
     # Exact, not estimated: a chapter starts on a chunk boundary, so its
     # timestamp is the sum of the measured durations before it.
     chapters = [
-        {"title": section.chapter, "start": sum(chunk_seconds[:index])}
-        for section, index in zip(
-            [s for s in parsed.sections if s.chapter], chapter_chunks
-        )
+        {"title": title, "start": sum(chunk_seconds[:index])}
+        for title, index in chapter_chunks
     ]
     mp3 = encode.to_mp3(wav)
 
@@ -243,21 +240,21 @@ def _synthesize_and_store(
         duration = encode.duration_seconds(wav)
         episode = store.Episode(
             key=audio_id,
-            url=url,
-            # From the job, not re-derived: run() computed all four before
-            # calling this, and one fact must not have two derivations. The
-            # title in particular is the model's own when it supplied one and
-            # the URL slug otherwise, and only run() knows which.
+            # From the job, not re-derived: run() settled every one of these
+            # before calling this, and one fact must not have two derivations.
+            # The title in particular is the model's own when it supplied one
+            # and the URL slug otherwise, and only run() knows which.
+            url=job.url,
             host=job.host,
             title=job.title,
             created=store.created_now(),
-            voice=voice,
-            language=language,
+            voice=job.voice,
+            language=job.language,
             chars=job.chars,
             words=job.words,
             duration=duration,
             size_bytes=len(mp3),
-            cost_eur=pricing.actual_total_eur(duration, len(parsed.text)),
+            cost_eur=pricing.actual_total_eur(duration, job.chars),
             peaks=encode.peaks(wav),
             chunk_seconds=chunk_seconds,
             chapters=chapters,
@@ -338,9 +335,7 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
             if store.is_complete(audio_id):
                 episode = store.load_meta(audio_id)
             else:
-                episode = _synthesize_and_store(
-                    job, url, voice, language, parsed, audio_id
-                )
+                episode = _synthesize_and_store(job, parsed, audio_id)
             # One reconcile for both paths: the Episode is the source of truth
             # for what an episode cost and how many chunks it took.
             if episode is not None:

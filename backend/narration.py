@@ -59,22 +59,21 @@ def parse(raw: str) -> Narration:
     """Split raw model output into a title, sections, and speakable text."""
     title = ""
     sections: list[Section] = []
-    pending, buffer, cursor = "", [], 0
+    pending, cursor = "", 0
 
     for match in _MARKER.finditer(raw):
-        buffer.append(raw[cursor : match.start()])
-        cursor = match.end()
-        keyword = match.group(1).upper()
         label = match.group(2).strip()
-        if keyword in _TITLE_KEYWORDS:
-            if not title:            # a second title marker is noise
-                title = label
+        if match.group(1).upper() in _TITLE_KEYWORDS:
+            # A title is not a section break, so the cursor stays put and the
+            # marker simply falls inside whichever section it sits in — _tidy
+            # strips it there, along with every other bracket. A second title
+            # marker is noise.
+            title = title or label
             continue
-        sections.append(Section(pending, _tidy("".join(buffer))))
-        pending, buffer = label, []
+        sections.append(Section(pending, _tidy(raw[cursor : match.start()])))
+        pending, cursor = label, match.end()
 
-    buffer.append(raw[cursor:])
-    sections.append(Section(pending, _tidy("".join(buffer))))
+    sections.append(Section(pending, _tidy(raw[cursor:])))
 
     # A chapter with nothing under it is not a chapter.
     sections = [section for section in sections if section.text]
@@ -88,18 +87,23 @@ def parse(raw: str) -> Narration:
 
 def chunk_by_chapter(
     result: Narration, max_bytes: int = config.MAX_CHUNK_BYTES
-) -> tuple[list[str], list[int]]:
+) -> tuple[list[str], list[tuple[str, int]]]:
     """Chunk the narration, and report where each chapter begins.
 
-    Returns the chunks, and for each chapter the INDEX of the chunk it starts
-    at. Sections are chunked separately so that no chunk ever spans a chapter
+    Returns the chunks, and for each chapter its title paired with the INDEX of
+    the chunk it starts at. Paired here rather than handed back as bare indices
+    for the caller to re-match, because this is the one place both are in hand:
+    matching them up afterwards would mean stating "a section with a chapter
+    starts one" twice and joining the two lists by position.
+
+    Sections are chunked separately so that no chunk ever spans a chapter
     boundary — which is what makes a chapter's timestamp the exact sum of the
     measured durations of the chunks before it, rather than an estimate.
     """
     chunks: list[str] = []
-    starts: list[int] = []
+    starts: list[tuple[str, int]] = []
     for section in result.sections:
         if section.chapter:
-            starts.append(len(chunks))
+            starts.append((section.chapter, len(chunks)))
         chunks.extend(audio.chunk_text(section.text, max_bytes))
     return chunks, starts

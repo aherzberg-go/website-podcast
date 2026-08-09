@@ -17,11 +17,14 @@ def run_in_thread(job, url, voice="Iapetus") -> threading.Thread:
 @pytest.fixture
 def stub_pipeline(monkeypatch):
     """Replace both Google calls and the encoder with local stand-ins."""
-    calls = {"fetch": 0, "synth": 0}
+    # `text` is what the fake fetch returns; a test that needs different
+    # narration sets it rather than re-patching fetch_narration with another
+    # copy of the stub's signature.
+    calls = {"fetch": 0, "synth": 0, "text": "Erster Absatz.\n\nZweiter Absatz."}
 
     def fake_fetch(url, language="de"):
         calls["fetch"] += 1
-        return "Erster Absatz.\n\nZweiter Absatz."
+        return calls["text"]
 
     # Note the `language` parameter: jobs.run now passes it positionally, and
     # `scope` — the episode key the chunk scratch is filed under.
@@ -39,9 +42,6 @@ def stub_pipeline(monkeypatch):
     # WAV. Only the encoder is faked, and it echoes the voice so that
     # switching voices still produces different bytes.
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda wav: b"mp3:" + wav[:64])
-    # Exposed so a test that wraps synthesize_all to inspect its arguments can
-    # still delegate to the working stand-in rather than reimplementing it.
-    calls["synth_impl"] = fake_synth
     return calls
 
 
@@ -58,20 +58,16 @@ Erster Abschnitt.
 Zweiter Abschnitt."""
 
 
-def test_the_model_title_beats_the_url_slug(monkeypatch, stub_pipeline):
-    monkeypatch.setattr(
-        jobs.content_agent, "fetch_narration", lambda url, language="de": MARKED
-    )
+def test_the_model_title_beats_the_url_slug(stub_pipeline):
+    stub_pipeline["text"] = MARKED
     job = jobs.create()
     jobs.run(job, "https://example.com/an-article", "Iapetus")
     assert job.title == "Der echte Titel"
     assert store.load_meta(job.audio_id).title == "Der echte Titel"
 
 
-def test_without_a_title_marker_the_url_slug_is_still_used(monkeypatch, stub_pipeline):
-    monkeypatch.setattr(
-        jobs.content_agent, "fetch_narration", lambda url, language="de": "Nur Text."
-    )
+def test_without_a_title_marker_the_url_slug_is_still_used(stub_pipeline):
+    stub_pipeline["text"] = "Nur Text."
     job = jobs.create()
     jobs.run(job, "https://example.com/an-article", "Iapetus")
     assert job.title == "An Article"
@@ -81,14 +77,15 @@ def test_the_markers_are_not_in_the_text_that_gets_synthesized(
     monkeypatch, stub_pipeline
 ):
     spoken = {}
+    # Delegates opaquely to whatever the fixture installed, so this wrapper
+    # never has to mirror synthesize_all's signature.
+    stand_in = jobs.tts_agent.synthesize_all
 
-    def capture(chunks, voice, language="de", on_progress=None, scope="", **kw):
+    def capture(chunks, *args, **kwargs):
         spoken["chunks"] = chunks
-        return stub_pipeline["synth_impl"](chunks, voice, language, on_progress, scope)
+        return stand_in(chunks, *args, **kwargs)
 
-    monkeypatch.setattr(
-        jobs.content_agent, "fetch_narration", lambda url, language="de": MARKED
-    )
+    stub_pipeline["text"] = MARKED
     monkeypatch.setattr(jobs.tts_agent, "synthesize_all", capture)
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus")
@@ -96,12 +93,8 @@ def test_the_markers_are_not_in_the_text_that_gets_synthesized(
     assert "[[" not in (job.text or "")
 
 
-def test_chapters_get_timestamps_from_the_measured_chunk_durations(
-    monkeypatch, stub_pipeline
-):
-    monkeypatch.setattr(
-        jobs.content_agent, "fetch_narration", lambda url, language="de": MARKED
-    )
+def test_chapters_get_timestamps_from_the_measured_chunk_durations(stub_pipeline):
+    stub_pipeline["text"] = MARKED
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus")
     episode = store.load_meta(job.audio_id)
@@ -120,10 +113,8 @@ def test_chapters_get_timestamps_from_the_measured_chunk_durations(
     ]
 
 
-def test_a_narration_without_markers_records_no_chapters(monkeypatch, stub_pipeline):
-    monkeypatch.setattr(
-        jobs.content_agent, "fetch_narration", lambda url, language="de": "Nur Text."
-    )
+def test_a_narration_without_markers_records_no_chapters(stub_pipeline):
+    stub_pipeline["text"] = "Nur Text."
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus")
     assert store.load_meta(job.audio_id).chapters == []
@@ -132,18 +123,19 @@ def test_a_narration_without_markers_records_no_chapters(monkeypatch, stub_pipel
 def test_the_language_reaches_both_the_model_and_the_speech_call(
     monkeypatch, stub_pipeline
 ):
-    # The whole point of Task 1: one chosen language, no second path where the
-    # narration and the voice could end up disagreeing.
+    # The whole point of the language table: one chosen language, no second path
+    # where the narration and the voice could end up disagreeing.
     seen = {}
-    synth_impl = stub_pipeline["synth_impl"]
+    fetch_stand_in = jobs.content_agent.fetch_narration
+    synth_stand_in = jobs.tts_agent.synthesize_all
 
     def fetch(url, language="de"):
         seen["content"] = language
-        return "Text."
+        return fetch_stand_in(url, language)
 
-    def synth(chunks, voice, language="de", **kw):
+    def synth(chunks, voice, language="de", **kwargs):
         seen["speech"] = language
-        return synth_impl(chunks, voice, language, **kw)
+        return synth_stand_in(chunks, voice, language, **kwargs)
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", fetch)
     monkeypatch.setattr(jobs.tts_agent, "synthesize_all", synth)

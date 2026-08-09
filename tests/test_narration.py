@@ -141,7 +141,9 @@ def test_each_chapter_reports_the_chunk_it_begins_at():
         "Kalt.\n\n[[KAPITEL: Eins]]\n\nA.\n\n[[KAPITEL: Zwei]]\n\nB."
     )
     _, starts = narration.chunk_by_chapter(result)
-    assert starts == [1, 2]
+    # Title and index come back paired, so nothing downstream has to re-derive
+    # which sections were chapters and line the two lists up by position.
+    assert starts == [("Eins", 1), ("Zwei", 2)]
 
 
 def test_a_chapter_longer_than_one_chunk_still_starts_on_a_boundary():
@@ -150,16 +152,17 @@ def test_a_chapter_longer_than_one_chunk_still_starts_on_a_boundary():
         f"Kalt.\n\n[[KAPITEL: Lang]]\n\n{long_body}\n\n[[KAPITEL: Kurz]]\n\nEnde."
     )
     chunks, starts = narration.chunk_by_chapter(result, max_bytes=300)
+    indices = [index for _, index in starts]
     assert len(chunks) > 3
-    assert starts[0] == 1                       # right after the cold open
-    assert starts[1] == len(chunks) - 1         # the last chunk is the last chapter
-    assert len(set(starts)) == len(starts)      # no two chapters share a chunk
+    assert indices[0] == 1                       # right after the cold open
+    assert indices[1] == len(chunks) - 1         # the last chunk is the last chapter
+    assert len(set(indices)) == len(indices)     # no two chapters share a chunk
 
 
 def test_a_chapter_first_narration_starts_at_chunk_zero():
     result = narration.parse("[[KAPITEL: Sofort]]\n\nText.")
     _, starts = narration.chunk_by_chapter(result)
-    assert starts == [0]
+    assert starts == [("Sofort", 0)]
 
 
 def test_the_chunks_reassemble_into_the_spoken_text():
@@ -181,4 +184,4 @@ def test_timestamps_are_exact_prefix_sums_of_chunk_durations():
     result = narration.parse("Kalt.\n\n[[KAPITEL: Eins]]\n\nA.\n\n[[KAPITEL: Zwei]]\n\nB.")
     chunks, starts = narration.chunk_by_chapter(result)
     seconds = [1.5, 2.25, 3.0][: len(chunks)]
-    assert [sum(seconds[:i]) for i in starts] == [1.5, 3.75]
+    assert [sum(seconds[:i]) for _, i in starts] == [1.5, 3.75]

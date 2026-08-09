@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import jobs, main
+from backend import config, jobs, main
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def test_unknown_voice_is_rejected_before_any_google_call(client, no_background_
 
 
 def test_process_accepts_each_offered_language(client, no_background_work):
-    for language in ("de", "en", "fr"):
+    for language in config.LANGUAGES:
         response = client.post(
             "/process",
             json={
