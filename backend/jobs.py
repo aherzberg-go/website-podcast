@@ -316,42 +316,58 @@ def _synthesize_and_store(
         {"title": title, "start": sum(chunk_seconds[:index])}
         for title, index in chapter_chunks
     ]
+    # Everything that can fail happens before anything is stored. Measuring and
+    # encoding need only the WAV, so keeping them out here leaves the two store
+    # writes back to back with nothing between them that can throw.
+    duration = encode.duration_seconds(wav)
+    peaks = encode.peaks(wav)
     mp3 = encode.to_mp3(wav)
+    episode = store.Episode(
+        key=audio_id,
+        # From the job, not re-derived: run() settled every one of these before
+        # calling this, and one fact must not have two derivations. The title in
+        # particular is the model's own when it supplied one and the URL slug
+        # otherwise, and only run() knows which.
+        url=job.url,
+        host=job.host,
+        title=job.title,
+        created=store.created_now(),
+        voice=job.voice,
+        language=job.language,
+        chars=job.chars,
+        words=job.words,
+        duration=duration,
+        size_bytes=len(mp3),
+        cost_eur=pricing.actual_total_eur(duration, job.chars),
+        peaks=peaks,
+        chunk_seconds=chunk_seconds,
+        chapters=chapters,
+        text=parsed.text,
+    )
+
+    # Whether there is already a whole episode under this key — which there is
+    # exactly when a forced re-synthesis is replacing one. It decides what the
+    # cleanup below is allowed to remove, so it has to be read before the write
+    # that makes it untrue.
+    replacing = store.is_complete(audio_id)
 
     # Audio first, then metadata: a record pointing at a file that does not
     # exist is worse than a file with no record.
     store.save_audio(audio_id, mp3)
     try:
-        duration = encode.duration_seconds(wav)
-        episode = store.Episode(
-            key=audio_id,
-            # From the job, not re-derived: run() settled every one of these
-            # before calling this, and one fact must not have two derivations.
-            # The title in particular is the model's own when it supplied one
-            # and the URL slug otherwise, and only run() knows which.
-            url=job.url,
-            host=job.host,
-            title=job.title,
-            created=store.created_now(),
-            voice=job.voice,
-            language=job.language,
-            chars=job.chars,
-            words=job.words,
-            duration=duration,
-            size_bytes=len(mp3),
-            cost_eur=pricing.actual_total_eur(duration, job.chars),
-            peaks=encode.peaks(wav),
-            chunk_seconds=chunk_seconds,
-            chapters=chapters,
-            text=parsed.text,
-        )
         store.save_meta(episode)
     except BaseException:
         # BaseException on purpose: a shutdown signal is exactly the case worth
         # cleaning up after. Half an episode must not survive the failure that
-        # produced it. Measuring the episode happens inside this block for the
-        # same reason — it can fail too, and the MP3 is already on disk.
-        store.delete(audio_id)
+        # produced it.
+        #
+        # Only what this run created, though. "Neu synthetisieren" runs this
+        # function for an episode that is already stored, and deleting there
+        # would destroy work already paid for because its replacement failed —
+        # the audio has been overwritten by then, but a record describing the
+        # previous take of the same article beats no episode at all.
+        if not replacing:
+            store.delete(audio_id)
         raise
     cache.clear_chunks(audio_id)
     # Returned rather than poked onto the job here: run() reconciles the job's

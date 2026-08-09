@@ -108,6 +108,31 @@ and a 206 for a range request. "Neu synthetisieren" was run end to end on an
 article whose narration was already cached, so it reached the approval dialog
 for €0,00 and was then declined — nothing was bought.
 
+**Fixed after review, before the first deploy of this step.** Five of these were
+found by reading the diff rather than by using the app, and four of them only
+show up when something else goes wrong:
+
+- **A failed "Neu synthetisieren" used to delete the episode it was
+  replacing.** `_synthesize_and_store`'s cleanup removes a half-written episode,
+  which was safe only while that function could not run for an episode that
+  already existed — `force` removed that precondition. Now everything that can
+  fail (measuring, encoding) happens before anything is stored, and the cleanup
+  only removes what the run itself created. Two tests pin both sides.
+- **A deleted episode kept its player screen.** The screen is only rebuilt when
+  the key changes, so Back or a bookmark walked straight back into a full player
+  for an episode the server answers 404 for.
+- **An unreachable server was drawn as an empty library** — the first-run
+  "Noch keine Folgen" panel, which reads as *your episodes are gone*.
+- **A failed delete looked like a successful one**: playback stopped and the
+  listening position was discarded before the request, and its answer was
+  thrown away. The server is now asked first, and nothing local is given up
+  until it agrees.
+- The filter chips are `<button>`s and nothing reset button styling, so every
+  inactive filter drew the browser's default black 3D border in Arial and the
+  active one was no longer distinguishable. Also: `stopEpisode` now clears the
+  Media Session metadata, and the delete dialog got the focus trap the approval
+  dialog already had (one shared function now, rather than a copy per dialog).
+
 **Not verified: the lock screen on a phone.** It cannot be checked from a
 laptop, and it needs a deploy. The Media Session metadata is set (confirmed in
 the browser: title, artist, album), and the transport handlers are registered

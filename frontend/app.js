@@ -318,6 +318,13 @@ function stopEpisode() {
   nowPlaying.episode = null;
   nowPlaying.playing = false;
   playbar.hidden = true;
+  // The other half of describeToTheSystem: left alone, the lock screen goes on
+  // naming an episode that no longer exists, with a play button that would call
+  // play() on an empty element and do nothing.
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = 'none';
+  }
   emitPlaybackChange();
 }
 
@@ -633,16 +640,22 @@ document.addEventListener('keydown', (event) => {
 });
 
 /* Tab stays inside: a modal that lets focus wander behind it is a modal in
-   appearance only. */
-approval.addEventListener('keydown', (event) => {
-  if (event.key !== 'Tab') return;
-  const stops = $$('#approve input, #approve button');
-  const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
-  if (document.activeElement === edge) {
-    (event.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
-    event.preventDefault();
-  }
-});
+   appearance only. One function rather than one copy per dialog, so that a
+   dialog added later cannot quietly ship without it. */
+function trapFocus(dialog) {
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    const stops = Array.from(dialog.querySelectorAll('input, button'));
+    if (!stops.length) return;
+    const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
+    if (document.activeElement === edge) {
+      (event.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
+      event.preventDefault();
+    }
+  });
+}
+
+trapFocus(approval);
 
 /* ---------- the narration preview ---------------------------------------- */
 
@@ -1291,9 +1304,23 @@ function renderLibrary() {
   markPlayingRow();
 }
 
+/* Said outright, because the alternative is worse than saying nothing: an
+   unanswered request drawn as an empty library is the first-run panel telling
+   the user their episodes are gone. */
+function libraryUnreachable() {
+  rows = new Map();                    // the old rows are about to be detached
+  $('#lib-summary').textContent = '';
+  $('#lib-filters').replaceChildren();
+  $('#lib-empty').hidden = true;
+  $('#lib-list').replaceChildren(el('p', 'note',
+    'Die Bibliothek lässt sich gerade nicht laden. Die Folgen sind nicht weg — '
+    + 'der Server antwortet nur nicht.'));
+}
+
 async function loadLibrary() {
   const payload = await getJson('/episodes');
-  library = (payload && payload.episodes) || [];
+  if (!payload) { libraryUnreachable(); return; }
+  library = payload.episodes || [];
   // A filter for a language or voice that has just been deleted away would
   // leave the list looking empty with no way to tell why.
   if (!filtersFor(library).some(
@@ -1328,12 +1355,24 @@ async function confirmRemoval() {
   const episode = pendingRemoval;
   closeRemoval();
   if (!episode) return;
-  // Whatever is playing must stop first: the file it is reading is about to go.
+
+  // The server first, and nothing local thrown away until it has answered. A
+  // delete that never landed would otherwise stop playback, forget how far in
+  // the episode was, and leave the screen looking as though it had worked.
+  if (!await deleteJson(`/episodes/${episode.key}`)) {
+    $('#lib-list').prepend(el('p', 'note',
+      `„${episode.title || 'Die Folge'}“ konnte nicht gelöscht werden. `
+      + 'Sie ist unverändert da.'));
+    return;
+  }
+
   if (nowPlaying.key === episode.key) stopEpisode();
   forgetPosition(episode.key);
-  await deleteJson(`/episodes/${episode.key}`);
+  // The player screen is only rebuilt when its key changes, so without this a
+  // bookmark or the Back button walks straight back into the deleted episode's
+  // player instead of the "gibt es nicht mehr" panel.
+  forgetPlayerEpisode(episode.key);
   await loadLibrary();
-  // A bookmarked player screen for it would now be drawing a deleted episode.
   if (parseHash().param === episode.key) location.hash = '#bibliothek';
 }
 
@@ -1342,6 +1381,7 @@ $('#remove-cancel').addEventListener('click', closeRemoval);
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !removal.hidden) closeRemoval();
 });
+trapFocus(removal);
 
 /* ---------- the player (1d, without chapters 3f) ------------------------- */
 
@@ -1383,6 +1423,16 @@ let playerButton = null;
    waveform all have to agree about it. */
 function playerTime() {
   return nowPlaying.key === playerKey ? audio.currentTime : positionOf(playerKey);
+}
+
+/* This episode is gone. The screen is only rebuilt when the key changes, so the
+   key has to go too — otherwise showEpisode's short-circuit re-draws a deleted
+   episode from what is still on screen and never asks the server. */
+function forgetPlayerEpisode(key) {
+  if (playerKey !== key) return;
+  playerKey = null;
+  playerEpisode = null;
+  $('#player').replaceChildren();
 }
 
 /* The clock, the played bars and the current chapter, and nothing else. */

@@ -778,6 +778,47 @@ def test_force_still_goes_through_the_approval_gate(stub_pipeline):
     assert job.state == "done"
 
 
+def test_a_failed_forced_run_does_not_destroy_the_episode_it_was_replacing(
+    monkeypatch, stub_pipeline
+):
+    # The cleanup after a half-written episode may only remove what that run
+    # created. "Neu synthetisieren" puts an already-stored episode through the
+    # same path, and deleting there would throw away work already paid for
+    # because its replacement failed — on top of the re-synthesis just bought.
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+    key = job.audio_id
+    assert store.is_complete(key)
+
+    def broken_save(episode):
+        raise OSError("the metadata write failed")
+
+    monkeypatch.setattr(jobs.store, "save_meta", broken_save)
+    failed = jobs.create()
+    jobs.run(failed, "https://example.com/a", "Iapetus", confirm=False, force=True)
+
+    assert failed.state == "error"
+    assert store.has_audio(key)                  # still playable
+    assert store.load_meta(key) is not None       # still in the library
+    assert [e.key for e in store.list_meta()] == [key]
+
+
+def test_a_failed_first_run_still_leaves_nothing_behind(monkeypatch, stub_pipeline):
+    # The other side of the same branch: with nothing stored beforehand, a
+    # failure must still take the orphan MP3 with it.
+    def broken_save(episode):
+        raise OSError("the metadata write failed")
+
+    monkeypatch.setattr(jobs.store, "save_meta", broken_save)
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+
+    assert job.state == "error"
+    key = store.audio_key("https://example.com/a", "Iapetus", "de")
+    assert not store.has_audio(key)
+    assert store.load_meta(key) is None
+
+
 def test_confirming_an_unknown_job_is_refused():
     assert jobs.confirm("nope", proceed=True) is False
 

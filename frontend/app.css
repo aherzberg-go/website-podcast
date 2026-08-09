@@ -267,7 +267,14 @@
 /* An empty library has no filters, and .row's display:flex outranks [hidden],
    so the row would otherwise keep its margins as a gap above 3d's sentence. */
 .lib-filters:empty { display: none; }
-.lib-filters .tag { cursor: pointer; }
+/* The filter chips are <button>s, so they can be clicked and focused; the tags
+   they have to match are <span>s. Reset only what the browser adds to a button
+   — the typeface it does not inherit, the 3D border on the inactive ones, the
+   grey face behind the active one — and leave .tag-outline's own border alone,
+   which a blanket `border: 0` here would outrank and erase. */
+.lib-filters .tag { font-family: inherit; cursor: pointer; }
+.lib-filters .tag-neutral { border: 0; }
+.lib-filters .tag-outline { background: transparent; }
 .lib-lede { margin: 0 0 var(--space-6); font-size: 14px;
             color: var(--color-neutral-700); max-width: 520px; }
 .lib-cta { min-height: 48px; padding-inline: 24px; margin-top: var(--space-6); }
