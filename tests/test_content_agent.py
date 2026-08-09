@@ -2,7 +2,7 @@ import types
 
 import pytest
 
-from backend import content_agent, errors
+from backend import config, content_agent, errors
 
 
 def fake_response(
@@ -104,5 +104,51 @@ def test_expired_credentials_produce_the_actionable_message():
     assert str(excinfo.value) == errors.AUTH_EXPIRED
 
 
-def test_system_instruction_forbids_summarising():
-    assert "Do NOT summarize" in content_agent.SYSTEM_INSTRUCTION
+def test_the_instruction_still_forbids_summarising():
+    # The project's recorded decision is fidelity over brevity. The opposite
+    # experiment lives on the branch prompt/professor-persona-shortening.
+    assert "Do NOT summarize" in content_agent.system_instruction("de")
+
+
+@pytest.mark.parametrize(
+    "language,name", [("de", "German"), ("en", "English"), ("fr", "French")]
+)
+def test_the_instruction_names_the_requested_language(language, name):
+    instruction = content_agent.system_instruction(language)
+    assert name in instruction
+    # ...and does not name a different one, which would be an invitation to
+    # write in the wrong language.
+    others = {"German", "English", "French"} - {name}
+    assert not (others & set(instruction.split()))
+
+
+def test_the_instruction_asks_for_both_marker_kinds():
+    instruction = content_agent.system_instruction("de")
+    assert "[[TITEL:" in instruction
+    assert "[[KAPITEL:" in instruction
+
+
+def test_the_marker_keywords_stay_german_in_every_language():
+    # One parser serves all three languages, so the keyword must not be
+    # translated even when the narration is English.
+    for language in config.LANGUAGES:
+        assert "[[TITEL:" in content_agent.system_instruction(language)
+
+
+def test_an_unknown_language_is_refused():
+    with pytest.raises(KeyError):
+        content_agent.system_instruction("zz")
+
+
+def test_fetch_narration_passes_the_language_specific_instruction():
+    seen = {}
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            seen.update(kwargs)
+            raise RuntimeError("stop here — we only wanted the request")
+
+    client = types.SimpleNamespace(models=FakeModels())
+    with pytest.raises(errors.PipelineError):
+        content_agent.fetch_narration("https://example.com/a", "fr", client=client)
+    assert "French" in seen["config"]["system_instruction"]

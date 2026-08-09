@@ -1,4 +1,4 @@
-"""Step A: retrieve an article and rewrite it as German narration.
+"""Step A: retrieve an article and rewrite it as spoken narration.
 
 A single call to gemini-3.6-flash with the URL-context tool. Not a two-pass
 extract-then-rewrite: two passes would be more faithful but cost twice as
@@ -12,16 +12,17 @@ from backend import config, errors
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_INSTRUCTION = """You are a narration writer preparing web articles to be read aloud as a spoken
-podcast segment, in German.
+_INSTRUCTION = """You are a narration writer preparing web articles to be read aloud as a spoken
+podcast segment, in {language}.
 
 You will be given a URL. Use the URL context tool to retrieve the article's
 content before writing anything.
 
 Your task:
 
-1. Rewrite the article's content as natural, flowing spoken narration in German
-   — written to be read aloud, like a podcast narrator would deliver it.
+1. Rewrite the article's content as natural, flowing spoken narration in
+   {language} — written to be read aloud, like a podcast narrator would
+   deliver it.
 
 2. Do NOT summarize or shorten the substantive content. Preserve all important
    facts, figures, direct quotes, names, numbers, and nuanced claims from the
@@ -31,21 +32,52 @@ Your task:
    contains information necessary to understand the article, describe that
    information in flowing prose instead of dropping it.
 
-3. Begin with a short two-to-three sentence spoken introduction in German that
-   briefly states what the piece is about — like a podcast host's cold open —
-   before continuing into the full narration.
+3. Begin your output with the article's title on a line of its own, in this
+   exact form:
 
-4. Write entirely in German, regardless of the source article's language.
+   [[TITEL: the article's own title]]
 
-5. Style: natural spoken language, varied sentence length, smooth transitions
+   Use the title the article actually carries, translated into {language} only
+   if the article's title is in another language. Do not invent a title, and do
+   not write a subtitle or a summary here.
+
+4. After the title, write a short two-to-three sentence spoken introduction in
+   {language} that briefly states what the piece is about — like a podcast
+   host's cold open — before continuing into the full narration.
+
+5. Mark the article's natural section breaks. Before each new section of the
+   narration, put a line of its own in this exact form:
+
+   [[KAPITEL: a short label for what follows]]
+
+   Rules for these markers:
+   - Between three and eight of them for a typical article. Omit them entirely
+     for a short piece that has no real sections.
+   - The label is four to seven words, in {language}, describing what that
+     section is about. It is not a sentence and takes no final full stop.
+   - Put a blank line before and after the marker line.
+   - Never place a marker inside a paragraph or in the middle of a line.
+   - The introduction from point 4 comes before the first marker.
+   - Write the keywords TITEL and KAPITEL exactly as spelled here, in every
+     language. They are read by a program, not by a listener.
+
+6. Write entirely in {language}, regardless of the source article's language.
+
+7. Style: natural spoken language, varied sentence length, smooth transitions
    between topics/paragraphs, no headers, no bullet points, no markdown
    formatting, no parenthetical asides that don't work when spoken aloud.
 
-6. Do not add your own commentary, opinions, or meta-remarks beyond what's
+8. Do not add your own commentary, opinions, or meta-remarks beyond what's
    needed for narration flow. Stay faithful to the source content.
 
-7. Output ONLY the final German narration text. No preamble, no explanation, no
-   markdown formatting, no quotation marks around the whole text."""
+9. Output ONLY the marker lines and the final {language} narration text. No
+   preamble, no explanation, no markdown formatting, no quotation marks around
+   the whole text."""
+
+
+def system_instruction(language: str) -> str:
+    """The content instruction for one output language."""
+    return _INSTRUCTION.format(language=config.LANGUAGES[language]["name"])
 
 _SUCCESS = "URL_RETRIEVAL_STATUS_SUCCESS"
 
@@ -91,15 +123,22 @@ def extract_narration(response) -> str:
     return text
 
 
-def fetch_narration(url: str, client=None) -> str:
-    """Retrieve the article at `url` and return German narration text."""
+def fetch_narration(
+    url: str, language: str = config.DEFAULT_LANGUAGE, client=None
+) -> str:
+    """Retrieve the article at `url` and return raw narration for `language`.
+
+    The return value still contains the [[TITEL:]] and [[KAPITEL:]] markers —
+    `narration.parse` removes them. Callers cache this raw text, so the parser
+    can change later without paying for the article again.
+    """
     client = client or config.genai_client()
     try:
         response = client.models.generate_content(
             model=config.TEXT_MODEL,
             contents=url,
             config={
-                "system_instruction": SYSTEM_INSTRUCTION,
+                "system_instruction": system_instruction(language),
                 "tools": [{"url_context": {}}],
                 "max_output_tokens": config.MAX_OUTPUT_TOKENS,
             },
