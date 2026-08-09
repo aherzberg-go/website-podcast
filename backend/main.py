@@ -147,23 +147,27 @@ def episodes() -> dict:
     }
 
 
-@app.get("/episodes/{key}")
-def episode(key: str) -> dict:
-    """One episode, whole — this is the only place the narration is served."""
+def _episode_or_refuse(key: str) -> store.Episode:
+    """The record, or the right refusal. Both episode routes go through here so
+    that a malformed key and an unknown one cannot come to mean different things
+    depending on which route you asked."""
     if not disk.is_valid_key(key):
         raise HTTPException(status_code=400, detail="Invalid episode id")
     found = store.load_meta(key)
     if found is None:
         raise HTTPException(status_code=404, detail="Unknown episode")
-    return asdict(found)
+    return found
+
+
+@app.get("/episodes/{key}")
+def episode(key: str) -> dict:
+    """One episode, whole — this is the only place the narration is served."""
+    return asdict(_episode_or_refuse(key))
 
 
 @app.delete("/episodes/{key}")
 def delete_episode(key: str) -> dict:
-    if not disk.is_valid_key(key):
-        raise HTTPException(status_code=400, detail="Invalid episode id")
-    if store.load_meta(key) is None:
-        raise HTTPException(status_code=404, detail="Unknown episode")
+    _episode_or_refuse(key)
     store.delete(key)
     return {"ok": True}
 

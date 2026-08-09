@@ -8,7 +8,7 @@ from backend import cache, config, errors, jobs, pricing, store
 from tests.conftest import make_wav, wav_saying
 
 
-def run_in_thread(job, url, voice="Iapetus", confirm=False) -> threading.Thread:
+def run_in_thread(job, url, voice="Iapetus", confirm=False, force=False) -> threading.Thread:
     """Start a job in the background.
 
     `confirm` is off unless a test is about the approval pause: with it on the
@@ -16,7 +16,7 @@ def run_in_thread(job, url, voice="Iapetus", confirm=False) -> threading.Thread:
     a hang.
     """
     thread = threading.Thread(
-        target=jobs.run, args=(job, url, voice, "de", confirm), daemon=True
+        target=jobs.run, args=(job, url, voice, "de", confirm, force), daemon=True
     )
     thread.start()
     return thread
@@ -771,13 +771,7 @@ def test_force_re_synthesizes_an_episode_that_already_exists(stub_pipeline):
 def test_force_still_goes_through_the_approval_gate(stub_pipeline):
     # It re-spends the full cost, so it must not slip past the gate.
     job = jobs.create()
-    thread = threading.Thread(
-        target=jobs.run,
-        args=(job, "https://example.com/a", "Iapetus"),
-        kwargs={"force": True},
-        daemon=True,
-    )
-    thread.start()
+    thread = run_in_thread(job, "https://example.com/a", confirm=True, force=True)
     assert await_state(job, "awaiting")
     jobs.confirm(job.id, proceed=True)
     thread.join(timeout=5)

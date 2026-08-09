@@ -234,8 +234,11 @@ function readPositions() {
   }
 }
 
-function positionOf(key) {
-  const seconds = readPositions()[key];
+/* `positions` is optional, and is how a caller that asks about many keys at once
+   avoids re-reading and re-parsing the whole blob for each of them — the library
+   does that for every row, several times a second. */
+function positionOf(key, positions) {
+  const seconds = (positions || readPositions())[key];
   return typeof seconds === 'number' ? seconds : 0;
 }
 
@@ -413,8 +416,13 @@ function announce(message) {
    error card passes the failed job's own url, voice and language instead: the
    form is not the source of truth for a retry, since it may have been changed
    since, and a resumed job must be the article whose paid-for chunks are in the
-   cache — those are keyed by voice and language too. */
-async function start(url, voice, language) {
+   cache — those are keyed by voice and language too.
+
+   `force` is the player's "Neu synthetisieren": buy the speech again for an
+   episode that is already stored. One function rather than a second copy of
+   this sequence, so that how a rejected job is reported cannot come to depend
+   on which button started it. */
+async function start(url, voice, language, force = false) {
   const box = $('#url');
   if (url === undefined) url = box.value.trim();
   if (voice === undefined) voice = $('#voice input:checked').value;
@@ -430,7 +438,7 @@ async function start(url, voice, language) {
 
   let payload;
   try {
-    payload = await postJson('/process', { url, voice, language });
+    payload = await postJson('/process', { url, voice, language, force });
   } catch (err) {
     setBusy(false);
     clearCard();
@@ -948,7 +956,7 @@ function renderDone(job) {
   const listen = el('button', 'btn btn-primary', 'Anhören');
   listen.addEventListener('click', async () => {
     const episode = await getJson(`/episodes/${audioId}`);
-    if (episode) startEpisode(episode);
+    if (episode) { startEpisode(episode); showRecord(episode); }
     location.hash = `#folge/${audioId}`;
   });
   actions.append(listen);
@@ -1125,13 +1133,9 @@ function languageTag(code) {
    memory rather than asking the server again. */
 let library = [];
 let activeFilter = { kind: 'all', value: '' };
-// key -> the row element on screen, so a playback tick can touch one row
-// instead of rebuilding the list under the user's scroll position.
+// key -> the drawn row on screen, so a playback tick can touch one row instead
+// of rebuilding the list under the user's scroll position. See episodeRow.
 let rows = new Map();
-
-function heard(key) {
-  return positionOf(key) > 0;
-}
 
 /* Alle · Ungehört · one per language present · one per voice present. Derived
    from the list rather than from config.LANGUAGES: a filter for a language you
@@ -1147,8 +1151,10 @@ function filtersFor(episodes) {
   ];
 }
 
-function matchesFilter(episode) {
-  if (activeFilter.kind === 'unheard') return !heard(episode.key);
+/* "Ungehört" means no remembered position, so the caller reads them once and
+   passes them in rather than having every episode re-parse the same blob. */
+function matchesFilter(episode, positions) {
+  if (activeFilter.kind === 'unheard') return positionOf(episode.key, positions) === 0;
   if (activeFilter.kind === 'language') return episode.language === activeFilter.value;
   if (activeFilter.kind === 'voice') return episode.voice === activeFilter.value;
   return true;
@@ -1184,19 +1190,13 @@ function renderFilters(episodes) {
   }
 }
 
-/* The played fraction of a row, from the remembered position — which is what
-   the library knows about an episode that is not the one playing. */
-function progressBar(fraction) {
-  const track = el('div', 'ep-progress');
-  const fill = el('i');
-  fill.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
-  track.append(fill);
-  return track;
-}
-
+/* One drawn row. Everything a playback tick touches is captured here as the row
+   is built — the two nodes and the one number — because looking them up again
+   for every row several times a second is work with nothing to show for it. */
 function episodeRow(episode) {
   const row = el('div', 'ep');
   row.dataset.key = episode.key;
+  const length = clock(episode.duration);
 
   const play = el('button', 'btn btn-secondary', '▶');
   play.setAttribute('aria-label', `„${episode.title}“ abspielen`);
@@ -1213,13 +1213,13 @@ function episodeRow(episode) {
     [episode.host, shortDate(episode.created), episode.voice].filter(Boolean).join(' · '));
   // Below 720px the duration column is dropped and app.css appends this to the
   // meta line instead, so the figure survives the narrower layout.
-  meta.dataset.dur = clock(episode.duration);
+  meta.dataset.dur = length;
   main.append(meta);
   row.append(main);
 
   const language = languageTag(episode.language);
   row.append(el('span', `tag ${language.tag}`, language.name));
-  row.append(el('span', 'ep-dur', clock(episode.duration)));
+  row.append(el('span', 'ep-dur', length));
 
   // The canvas shows no delete control, so it stays quiet: a ghost button, and
   // a dialog before anything goes.
@@ -1232,34 +1232,39 @@ function episodeRow(episode) {
   row.append(remove);
 
   row.addEventListener('click', () => { location.hash = `#folge/${episode.key}`; });
-  return row;
+  return {
+    key: episode.key, row, main, button: play,
+    duration: episode.duration || 0,
+    track: null, fill: null,   // the progress bar, made the first time it is due
+  };
 }
 
 /* Only what moved. This runs on every playback notification — several times a
    second — and rebuilding the list there would drop keyboard focus and fight
    the user's scrolling. */
 function markPlayingRow() {
-  for (const [key, row] of rows) {
-    const playing = key === nowPlaying.key;
-    const button = row.querySelector('.btn');
-    row.classList.toggle('is-playing', playing);
-    button.classList.toggle('btn-primary', playing);
-    button.classList.toggle('btn-secondary', !playing);
-    button.textContent = playing && nowPlaying.playing ? '⏸' : '▶';
+  const positions = readPositions();   // one read for the whole list, not one per row
+  for (const drawn of rows.values()) {
+    const playing = drawn.key === nowPlaying.key;
+    drawn.row.classList.toggle('is-playing', playing);
+    drawn.button.classList.toggle('btn-primary', playing);
+    drawn.button.classList.toggle('btn-secondary', !playing);
+    drawn.button.textContent = playing && nowPlaying.playing ? '⏸' : '▶';
 
     // A bar for the row being played, and for any row already part-heard.
-    const episode = library.find((e) => e.key === key);
-    const seconds = playing ? audio.currentTime : positionOf(key);
-    const total = (episode && episode.duration) || 0;
-    const wanted = playing || (seconds > 0 && total > 0);
-    let track = row.querySelector('.ep-progress');
-    if (!wanted) { if (track) track.remove(); continue; }
-    if (!track) {
-      track = progressBar(0);
-      row.querySelector('.ep-main').append(track);
+    const seconds = playing ? audio.currentTime : positionOf(drawn.key, positions);
+    if (!playing && !(seconds > 0 && drawn.duration > 0)) {
+      if (drawn.track) { drawn.track.remove(); drawn.track = null; drawn.fill = null; }
+      continue;
     }
-    track.querySelector('i').style.width =
-      `${Math.round(Math.min(1, total ? seconds / total : 0) * 100)}%`;
+    if (!drawn.track) {
+      drawn.track = el('div', 'ep-progress');
+      drawn.fill = el('i');
+      drawn.track.append(drawn.fill);
+      drawn.main.append(drawn.track);
+    }
+    drawn.fill.style.width =
+      `${Math.round(Math.min(1, drawn.duration ? seconds / drawn.duration : 0) * 100)}%`;
   }
 }
 
@@ -1270,7 +1275,8 @@ function renderLibrary() {
   empty.hidden = library.length > 0;
   renderFilters(library);
   rows = new Map();
-  const shown = library.filter(matchesFilter);
+  const positions = readPositions();
+  const shown = library.filter((episode) => matchesFilter(episode, positions));
   list.replaceChildren();
   if (!shown.length && library.length) {
     // A filter that matches nothing, which is not the same as an empty library.
@@ -1278,9 +1284,9 @@ function renderLibrary() {
     return;
   }
   for (const episode of shown) {
-    const row = episodeRow(episode);
-    rows.set(episode.key, row);
-    list.append(row);
+    const drawn = episodeRow(episode);
+    rows.set(episode.key, drawn);
+    list.append(drawn.row);
   }
   markPlayingRow();
 }
@@ -1368,26 +1374,31 @@ let playerKey = null;
 let playerEpisode = null;
 let playerBars = [];
 let playerChapterRows = [];
+let playerClock = null;
+let playerButton = null;
+
+/* Where this screen's episode stands: the live position if it is the one
+   playing, and the remembered one otherwise — which is what a screen opened
+   cold shows. Written once because the clock, the two skip buttons and the
+   waveform all have to agree about it. */
+function playerTime() {
+  return nowPlaying.key === playerKey ? audio.currentTime : positionOf(playerKey);
+}
 
 /* The clock, the played bars and the current chapter, and nothing else. */
 function updatePlayer() {
   if (!playerEpisode) return;
-  const mine = nowPlaying.key === playerKey;
-  const time = mine ? audio.currentTime : positionOf(playerKey);
+  const time = playerTime();
   const total = playerEpisode.duration || 0;
 
   const played = playedBars(playerBars.length, time, total);
   playerBars.forEach((bar, i) => { bar.classList.toggle('is-played', i < played); });
 
-  const clockLine = $('#player-clock');
-  if (clockLine) clockLine.textContent = `${clock(time)} / ${clock(total)}`;
+  playerClock.textContent = `${clock(time)} / ${clock(total)}`;
 
-  const button = $('#player-play');
-  if (button) {
-    const playing = mine && nowPlaying.playing;
-    button.textContent = playing ? '⏸' : '▶';
-    button.setAttribute('aria-label', playing ? 'Pause' : 'Abspielen');
-  }
+  const playing = nowPlaying.key === playerKey && nowPlaying.playing;
+  playerButton.textContent = playing ? '⏸' : '▶';
+  playerButton.setAttribute('aria-label', playing ? 'Pause' : 'Abspielen');
 
   const current = currentChapter(playerEpisode.chapters || [], time);
   playerChapterRows.forEach((row, i) => { row.classList.toggle('is-current', i === current); });
@@ -1507,33 +1518,17 @@ function transcriptPanel(episode) {
   actions.append(download);
 
   // A full re-spend, so it goes through the approval dialog exactly like a new
-  // article — which is what `force` on /process is for.
+  // article — which is what `force` on /process is for. Aufnehmen first: that
+  // is where the job card and the dialog live.
+  const { url, voice, language } = episode;
   const again = el('button', 'btn btn-ghost', 'Neu synthetisieren');
-  again.addEventListener('click', () => resynthesize(episode));
+  again.addEventListener('click', () => {
+    location.hash = '#aufnehmen';
+    start(url, voice, language, true);
+  });
   actions.append(again);
   box.append(actions);
   return box;
-}
-
-async function resynthesize(episode) {
-  location.hash = '#aufnehmen';       // where the job card and the dialog live
-  $('#url').value = episode.url || '';
-  setBusy(true);
-  renderJob({ state: 'pending', progress: 0 });
-  try {
-    const payload = await postJson('/process', {
-      url: episode.url, voice: episode.voice, language: episode.language, force: true,
-    });
-    attach(payload.job_id);
-  } catch (err) {
-    setBusy(false);
-    clearCard();
-    renderJob({
-      state: 'error', progress: 0,
-      error: err.message,
-      error_kind: err.message === OFFLINE ? 'offline' : 'server',
-    });
-  }
 }
 
 function renderPlayer(episode) {
@@ -1557,22 +1552,18 @@ function renderPlayer(episode) {
   card.append(waveform(episode.peaks));
 
   const controls = el('div', 'player-controls');
-  const play = el('button', 'btn btn-primary btn-play', '▶');
-  play.id = 'player-play';
-  play.addEventListener('click', playThisOne);
-  controls.append(play);
-
-  const clockLine = el('span', 'player-time', '00:00 / 00:00');
-  clockLine.id = 'player-clock';
-  controls.append(clockLine);
+  // Kept, not looked up again: updatePlayer writes to both several times a
+  // second for as long as the screen is drawn.
+  playerButton = el('button', 'btn btn-primary btn-play', '▶');
+  playerButton.addEventListener('click', playThisOne);
+  playerClock = el('span', 'player-time', '00:00 / 00:00');
+  controls.append(playerButton, playerClock);
 
   const right = el('div', 'player-right');
   const back = el('button', 'btn btn-secondary', '−15 s');
-  back.addEventListener('click', () => seekHere(
-    (nowPlaying.key === playerKey ? audio.currentTime : positionOf(playerKey)) - 15));
+  back.addEventListener('click', () => seekHere(playerTime() - 15));
   const forward = el('button', 'btn btn-secondary', '+30 s');
-  forward.addEventListener('click', () => seekHere(
-    (nowPlaying.key === playerKey ? audio.currentTime : positionOf(playerKey)) + 30));
+  forward.addEventListener('click', () => seekHere(playerTime() + 30));
   right.append(back, forward, speedControl());
   controls.append(right);
   card.append(controls);
@@ -1584,6 +1575,19 @@ function renderPlayer(episode) {
 
   screen.replaceChildren(tags, title, sub, card, body);
   updatePlayer();
+}
+
+/* Draw a record this screen has already been handed. Separate from the fetch
+   below so that a caller holding the whole episode — the done card's "Anhören",
+   which needs it to start playback anyway — can hand it straight over instead of
+   navigating and having the router ask for the same ~16 KB a second time. */
+function showRecord(episode) {
+  playerKey = episode.key;
+  $('#player-gone').hidden = true;
+  // The list record this may have been started from carries no narration; the
+  // whole one does, so let what is playing hold the better copy.
+  if (nowPlaying.key === episode.key) nowPlaying.episode = episode;
+  renderPlayer(episode);
 }
 
 /* Opening #folge/<key> cold has to draw everything — the waveform, the
@@ -1604,10 +1608,7 @@ async function showEpisode(key) {
     gone.hidden = false;
     return;
   }
-  // The list record this may have been started from carries no narration; the
-  // whole one does, so let what is playing hold the better copy.
-  if (nowPlaying.key === key) nowPlaying.episode = episode;
-  renderPlayer(episode);
+  showRecord(episode);
 }
 
 /* ---------- wire-up ------------------------------------------------------ */
