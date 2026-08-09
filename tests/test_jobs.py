@@ -113,6 +113,55 @@ def test_chapters_get_timestamps_from_the_measured_chunk_durations(stub_pipeline
     ]
 
 
+def test_a_narration_that_is_only_markers_fails_instead_of_storing_silence(
+    stub_pipeline,
+):
+    # Markers strip to nothing, so there is no text to speak. Left unchecked
+    # this synthesizes a header-only WAV, encodes to a 45-byte MP3 that ffmpeg
+    # accepts, and stores a zero-second episode reporting success — which,
+    # being both cached and stored, would then be served forever.
+    stub_pipeline["text"] = "[[TITEL: Nur ein Titel]]\n\n[[KAPITEL: Leer]]"
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert job.state == "error"
+    assert job.error == errors.RETRIEVAL_FAILED
+    assert job.audio_id is None
+    assert stub_pipeline["synth"] == 0
+    assert store.list_meta() == []
+
+
+def test_an_unspeakable_narration_is_not_cached_so_a_retry_can_recover(
+    stub_pipeline,
+):
+    # Caching it would make every retry fail on the cached copy without ever
+    # re-fetching, and the only way out would be deleting the cache by hand.
+    stub_pipeline["text"] = "[[KAPITEL: Leer]]"
+    jobs.run(jobs.create(), "https://example.com/a", "Iapetus")
+    assert cache.read_text(cache.text_key("https://example.com/a", "de")) is None
+
+    stub_pipeline["text"] = "Diesmal mit Text."
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    assert job.state == "done"
+    assert job.text == "Diesmal mit Text."
+
+
+def test_a_cached_narration_with_nothing_speakable_is_fetched_again(stub_pipeline):
+    # Entries written before this was refused still sit in the cache.
+    cache.write_text(
+        cache.text_key("https://example.com/a", "de"), "[[KAPITEL: Leer]]"
+    )
+    stub_pipeline["text"] = "Frischer Text."
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+
+    assert job.state == "done"
+    assert job.text == "Frischer Text."
+    assert job.text_from_cache is False
+    assert stub_pipeline["fetch"] == 1
+
+
 def test_a_narration_without_markers_records_no_chapters(stub_pipeline):
     stub_pipeline["text"] = "Nur Text."
     job = jobs.create()

@@ -164,20 +164,39 @@ def _title_from_url(url: str) -> str:
     return title or parsed.netloc
 
 
-def _narration(url: str, language: str) -> tuple[str, bool]:
+def _narration(url: str, language: str) -> tuple[narration.Narration, bool]:
     """Step A, with its cache checked first.
 
-    Returns the RAW model output — markers included — and whether it came from
-    the cache. Caching raw means the parser can change without paying again.
+    What is cached is the RAW model output, markers included, so the parser can
+    change without paying for the article again. What is returned is the parsed
+    result, and whether it came from the cache.
+
+    A narration that parses to no speakable text is refused rather than passed
+    on. It would otherwise synthesize to a header-only WAV, encode to a
+    45-byte MP3 without ffmpeg complaining, and be stored as a finished
+    zero-second episode that reports success — and, being both cached and
+    stored, would be served that way forever. The project's rule everywhere
+    else is that a failed job beats silent audio.
     """
     key = cache.text_key(url, language)
     cached = cache.read_text(key)
     if cached is not None:
-        logger.info("Narration served from cache")
-        return cached, True
-    text = content_agent.fetch_narration(url, language)
-    cache.write_text(key, text)
-    return text, False
+        parsed = narration.parse(cached)
+        if parsed.text:
+            logger.info("Narration served from cache")
+            return parsed, True
+        # Not returned and not trusted: a cached narration with nothing
+        # speakable in it would fail every retry without ever re-fetching, so
+        # the only way out would be deleting the cache directory by hand.
+        logger.warning("Cached narration has no speakable text — fetching again")
+
+    raw = content_agent.fetch_narration(url, language)
+    parsed = narration.parse(raw)
+    if not parsed.text:
+        logger.warning("Narration contained markers but no speakable text")
+        raise errors.PipelineError(errors.RETRIEVAL_FAILED)
+    cache.write_text(key, raw)
+    return parsed, False
 
 
 def _synthesize_and_store(
@@ -312,8 +331,7 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
             job.title = _title_from_url(url)  # until the model supplies one
             job.host = _host(url)
 
-            raw, from_cache = _narration(url, language)
-            parsed = narration.parse(raw)
+            parsed, from_cache = _narration(url, language)
             # The clean text, markers stripped: what is safe to speak, what the
             # transcript shows, and what the character count is charged for —
             # one string for all three, so they cannot describe different things.

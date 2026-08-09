@@ -88,6 +88,29 @@ def test_a_malformed_marker_is_removed_rather_than_spoken():
     assert chapters(result) == []
 
 
+def test_a_bracket_with_no_closing_pair_is_removed_rather_than_spoken():
+    # _RESIDUAL only matches balanced [[...]]. Half a marker would otherwise
+    # reach the speech API and be read out.
+    for raw in ("Er sagte [[ etwas Wichtiges.", "Er sagte ]] etwas Wichtiges."):
+        result = narration.parse(raw)
+        assert "[[" not in result.text and "]]" not in result.text, raw
+        assert result.text == "Er sagte etwas Wichtiges.", raw
+
+
+def test_windows_line_endings_do_not_hide_the_markers():
+    # The marker pattern anchors to the end of a line, so a stray \r would stop
+    # every title and chapter matching — and _RESIDUAL would still strip the
+    # brackets, so the only symptom would be an episode with no chapters that
+    # looks like the model ignored the instruction.
+    result = narration.parse(
+        "[[TITEL: Mit CRLF]]\r\n\r\nKalt.\r\n\r\n[[KAPITEL: Eins]]\r\n\r\nA."
+    )
+    assert result.title == "Mit CRLF"
+    assert chapters(result) == ["Eins"]
+    assert result.text == "Kalt.\n\nA."
+    assert "\r" not in result.text
+
+
 def test_a_bracket_in_the_middle_of_a_sentence_leaves_no_double_space():
     result = narration.parse("Er sagte [[KAPITEL: nein]] mitten im Satz.")
     assert result.text == "Er sagte mitten im Satz."

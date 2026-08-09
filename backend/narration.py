@@ -28,8 +28,13 @@ _MARKER = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 _RESIDUAL = re.compile(r"\[\[.*?\]\]", re.DOTALL)
+# What _RESIDUAL cannot match: a `[[` with no closing `]]`, or the other way
+# round. Removing the delimiters and keeping the prose is the right trade —
+# the alternative is the speech API reading the brackets out.
+_STRAY = re.compile(r"\[\[|\]\]")
 _RUNS = re.compile(r"[ \t]{2,}")
 _BLANKS = re.compile(r"\n{3,}")
+_LINE_ENDINGS = re.compile(r"\r\n?")
 
 _TITLE_KEYWORDS = ("TITEL", "TITLE")
 
@@ -50,13 +55,21 @@ class Narration:
 
 
 def _tidy(body: str) -> str:
-    body = _RESIDUAL.sub("", body)   # never speak a stray bracket
+    body = _RESIDUAL.sub("", body)   # never speak a marker...
+    body = _STRAY.sub("", body)      # ...nor half of one
     body = _RUNS.sub(" ", body)      # ...nor the gap removing it left behind
     return _BLANKS.sub("\n\n", body).strip()
 
 
 def parse(raw: str) -> Narration:
     """Split raw model output into a title, sections, and speakable text."""
+    # Line endings first, and once: _MARKER anchors each marker to the end of
+    # its line, so a single stray \r would stop every title and chapter being
+    # recognised — silently, because the brackets would still be stripped from
+    # the text. The symptom would be an episode that looks like the model
+    # ignored the instruction.
+    raw = _LINE_ENDINGS.sub("\n", raw)
+
     title = ""
     sections: list[Section] = []
     pending, cursor = "", 0
