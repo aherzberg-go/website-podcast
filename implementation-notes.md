@@ -542,3 +542,66 @@ which is what an ignored language code would not have produced.
 verified fetchable; it returns `URL_RETRIEVAL_STATUS_ERROR` today, in all three
 languages. `jvns.ca` still refuses retrieval and remains the cheap way to
 exercise the failure path.
+
+## Step 4 — cost gate and episode-length ceiling (2026-08-09)
+
+Nothing expensive happens before the price is on screen. The job fetches the
+article, stops at `awaiting`, and waits for a click. A hard ceiling refuses
+absurdly long articles outright, including when the dialog has been switched off.
+
+### What the two real runs cost against what was predicted
+
+| | declined (`TwoHardThings`) | approved (`exploring-gen-ai`) |
+|---|---|---|
+| narration | 412 words, 2,767 chars | 975 words, 7,942 chars |
+| dialog said | `Rund 0,04 €` | `Rund 0,10 €` |
+| speech actually bought | nothing | 0,12 € |
+| episode recorded | — | 0,14 € total, 9 min 12 s, 7 chunks, 6 chapters |
+| wall clock | — | 2 min 7 s of work (the wait excluded) |
+
+The declined run ended as `cancelled` with no audio, and re-submitting the same
+URL brought the dialog straight back with `text_from_cache: true` — no second
+text charge, which is the whole reason the pause is free.
+
+### The dialog under-quotes, and the ceiling is looser than 30 minutes
+
+`pricing.WORDS_PER_MINUTE = 135` is optimistic. Measured against the two real
+German episodes on disk:
+
+| episode | words | duration | actual wpm |
+|---|---|---|---|
+| Erkundung von Generativer KI | 975 | 9.2 min | 106.5 |
+| Circuit Breaker | 1,181 | 9.1 min | 130.1 |
+
+Two consequences, both of which one constant would fix:
+
+- **The approval dialog reads low** — it quoted 0,10 € for an episode whose
+  speech cost 0,12 €, about 21% under. Never over, which is the safer direction,
+  but the figure is a floor rather than an estimate.
+- **The ceiling refuses by word count, not by minutes.** 1,800 seconds at
+  135 wpm is 4,050 words; at the measured 106 wpm those 4,050 words are
+  **38 minutes** of audio, not 30. The memory model then gives ~735 MB rather
+  than ~593 MB — still inside the deployed 1 GiB, but the plan's "still fits if
+  the model is 50% optimistic" margin does not survive that. Correcting
+  `WORDS_PER_MINUTE` would tighten both at once. Improving the cost model was
+  explicitly deferred by the owner, so this is recorded rather than changed.
+
+### Decisions worth keeping
+
+- **The one-at-a-time gate wraps synthesis, not the whole pipeline.** A job
+  parked waiting for a human must not hold it, or clicking becomes a
+  prerequisite for anybody else's job starting — on the single deployed
+  container the whole app would appear frozen. The fetch is one API call
+  returning about 16 KB and needs no memory protection.
+- **The clock stops for any wait.** `elapsed` is divided by the chunks done to
+  project a finishing time and is shown as how long the episode took. With the
+  gate now after the fetch, a queue wait or an open dialog would otherwise be
+  counted as work. Verified on the real run: 2 min 7 s of work, with the
+  approval wait excluded.
+- **A cached episode is never offered for approval.** A click there would spend
+  nothing, and asking anyway trains the habit of clicking through without
+  reading.
+- **`cancelled` is not an error.** Its card is plain, offers the same article
+  again, and says the text is still cached.
+- **`too_long` gets no retry button.** The same article is the same length, so
+  a retry could only fail identically; the card offers a different URL instead.

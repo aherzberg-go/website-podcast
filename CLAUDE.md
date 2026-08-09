@@ -123,7 +123,8 @@ FastAPI on `localhost:8000` serves both the JSON API and the frontend
 opening the HTML as a `file://` URL would trigger CORS errors against the API.
 
 ```
-POST /process   {url, voice, language}  → {job_id}   returns immediately
+POST /process   {url, voice, language, confirm}  → {job_id}   returns immediately
+POST /confirm/{job_id}        {proceed} → {ok}; 404 unknown, 409 not waiting
 GET  /status/{job_id}         → the job snapshot (see below)
 GET  /text/{job_id}           → {text} — the narration, fetched ONCE, not per poll
 GET  /audio/{audio_id}        → audio/mpeg, Range-capable
@@ -132,16 +133,25 @@ GET  /static/<file>           → frontend/ — stylesheets, app.js, fonts
 
 `/status` always carries `state`, `stage`, `progress`, `url`, `voice`,
 `language`, `title`, `host`, `words`, `chars`, `chunks_done`, `chunks_total`,
-`has_text`, `text_from_cache`, `cost_eur` and `elapsed`, plus `audio_id`
-and `error` + `error_kind` once they are known. The narration itself is
-**not** in this payload — it is ~16 KB and the browser polls once a second,
-so it comes from `/text/{job_id}` once `has_text` turns true. The frontend renders one shape rather than
+`has_text`, `text_from_cache`, `queued`, `cost_eur`, `synthesis_eur` and
+`elapsed`, plus `audio_id` and `error` + `error_kind` once they are known. The
+narration itself is **not** in this payload — it is ~16 KB and the browser polls
+once a second, so it comes from `/text/{job_id}` once `has_text` turns true. The
+frontend renders one shape rather than
 guarding every key, and picks its error card from `error_kind`
-(`retrieval | auth | synthesis`) — never by matching the English message.
+(`retrieval | auth | synthesis | too_long`) — never by matching the English
+message.
+
+`state` is `pending | running | awaiting | done | error | cancelled`.
+`cost_eur` is the whole episode; `synthesis_eur` is only what a click on
+"Synthetisieren" would spend, which is what the approval dialog approves.
 
 Work runs in a background thread; jobs live in an in-process dict. **One
-pipeline at a time** — a second job waits and reports the `queued` stage,
-because two concurrent episodes exceed the memory of a single small container. Polling
+*synthesis* at a time** — a second job fetches freely but waits before buying
+speech, and says so via `queued`, because two concurrent episodes exceed the
+memory of a single small container. The gate deliberately does not cover the
+fetch: a job parked waiting for approval would otherwise hold it, and clicking
+would become a prerequisite for anybody else's job starting. Polling
 rather than a blocking request, because a full article takes minutes to
 synthesize and a single long request risks a browser timeout after all the
 API cost has already been spent.
@@ -155,6 +165,24 @@ Nothing is spent twice: the narration and each synthesized chunk live in
 `backend/cache/`, the finished episode and its metadata in
 `backend/episodes/<sha256(url|voice|language)[:16]>.{mp3,json}`, and both are
 checked before any API call.
+
+**Nothing expensive happens without the price being shown first.** After the
+fetch — which is cheap and cached — the job stops at `awaiting` and waits for
+`POST /confirm`. The pause costs nothing, because the narration is already in the
+cache: declining and re-submitting the same URL buys no text a second time. The
+backend always pauses when `confirm` is true; the "don't ask me under 0,25 €"
+rule lives in the browser, because the amount is only known after the fetch and
+the browser is the only place that can decide whether it wanted to be asked.
+`config.CONFIRM_TIMEOUT_SECONDS` (30 min) treats an unanswered job as cancelled
+so a local run cannot accumulate parked threads.
+
+**`config.MAX_EPISODE_SECONDS` (1,800) is a hard refusal, not a warning.** The
+dialog can be suppressed for small amounts, and then nothing else is watching.
+The value is set by container memory, which scales at roughly six times the
+assembled audio plus 75 MB. Raising it means raising `--memory` too: exceeding
+the container's memory is a silent kill, with no error and the money already
+spent. Note that the check goes through `pricing.estimate_seconds`, so the
+constant below governs how strict it really is.
 
 ## Decisions with non-obvious reasoning
 
