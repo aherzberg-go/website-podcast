@@ -39,6 +39,7 @@ app = FastAPI(title="URL to Podcast")
 class ProcessRequest(BaseModel):
     url: str
     voice: str = config.DEFAULT_VOICE
+    language: str = config.DEFAULT_LANGUAGE
 
 
 @app.post("/process")
@@ -50,12 +51,17 @@ def process(request: ProcessRequest) -> dict:
             status_code=400,
             detail=f"Unknown voice. Choose one of: {', '.join(config.VOICES)}",
         )
+    if request.language not in config.LANGUAGES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown language. Choose one of: {', '.join(config.LANGUAGES)}",
+        )
     url = request.url.strip()
     if not url.startswith(("http://", "https://")):
         raise HTTPException(
             status_code=400, detail="URL must start with http:// or https://"
         )
-    job = jobs.start(url, request.voice)
+    job = jobs.start(url, request.voice, request.language)
     return {"job_id": job.id}
 
 

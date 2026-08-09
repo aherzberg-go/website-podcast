@@ -38,11 +38,16 @@ def access_token() -> str:
         raise errors.wrap_google_error(exc, errors.AUTH_EXPIRED) from exc
 
 
-def build_request(text: str, voice: str) -> dict:
+def build_request(
+    text: str, voice: str, language: str = config.DEFAULT_LANGUAGE
+) -> dict:
+    """The request body. `language` is the short code ("de"), never the BCP-47
+    one — the table is the single place the two are related."""
+    spec = config.LANGUAGES[language]
     return {
-        "input": {"prompt": config.STYLE_PROMPT, "text": text},
+        "input": {"prompt": spec["style"], "text": text},
         "voice": {
-            "languageCode": config.LANGUAGE_CODE,
+            "languageCode": spec["code"],
             "name": voice,
             "modelName": config.TTS_MODEL,
         },
@@ -53,11 +58,13 @@ def build_request(text: str, voice: str) -> dict:
     }
 
 
-def synthesize_chunk(text: str, voice: str, token: str) -> bytes:
+def synthesize_chunk(
+    text: str, voice: str, token: str, language: str = config.DEFAULT_LANGUAGE
+) -> bytes:
     """Synthesize one chunk. Returns LINEAR16 audio bytes."""
     response = requests.post(
         config.TTS_ENDPOINT,
-        json=build_request(text, voice),
+        json=build_request(text, voice, language),
         headers={
             "Authorization": f"Bearer {token}",
             "x-goog-user-project": config.PROJECT,
@@ -139,18 +146,16 @@ def synthesize_all(
     completed = 0
 
     def run(text: str) -> bytes:
-        # `language` ("de") shapes the cache key; the request itself is built
-        # from config.LANGUAGE_CODE ("de-DE"). The two must never be allowed to
-        # disagree — a key saying "en" over German audio would be cached
-        # forever. Phase 3, when language becomes a real choice, must map one to
-        # the other in exactly ONE place (e.g. config.LANGUAGES = {"de": "de-DE"})
-        # and derive both the key and the request from it.
+        # One `language` shapes both the cache key and the request, so a key
+        # saying "en" can no longer end up over German audio — which would have
+        # been cached under the wrong name forever. config.LANGUAGES is the only
+        # place the short code and the BCP-47 code are related.
         key = cache.chunk_key(text, voice, language)
         cached = cache.read_chunk(key, scope)
         if cached:  # an empty cache entry is a miss, not a finished chunk
             logger.info("Chunk served from cache")
             return cached
-        blob = _with_retries(lambda: synth(text, voice, token), sleep)
+        blob = _with_retries(lambda: synth(text, voice, token, language), sleep)
         cache.write_chunk(key, blob, scope)
         return blob
 

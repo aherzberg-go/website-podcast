@@ -14,9 +14,10 @@ def no_background_work(monkeypatch):
     """Create the job record without running the real pipeline."""
     started = {}
 
-    def fake_start(url, voice):
+    def fake_start(url, voice, language=None):
         started["url"] = url
         started["voice"] = voice
+        started["language"] = language
         return jobs.create()
 
     monkeypatch.setattr(main.jobs, "start", fake_start)
@@ -44,6 +45,38 @@ def test_unknown_voice_is_rejected_before_any_google_call(client, no_background_
     assert response.status_code == 400
     assert "Iapetus" in response.json()["detail"]
     assert no_background_work == {}
+
+
+def test_process_accepts_each_offered_language(client, no_background_work):
+    for language in ("de", "en", "fr"):
+        response = client.post(
+            "/process",
+            json={
+                "url": "https://example.com/a",
+                "voice": "Iapetus",
+                "language": language,
+            },
+        )
+        assert response.status_code == 200, language
+        assert no_background_work["language"] == language
+
+
+def test_process_rejects_an_unknown_language(client, no_background_work):
+    response = client.post(
+        "/process",
+        json={"url": "https://example.com/a", "voice": "Iapetus", "language": "zz"},
+    )
+    assert response.status_code == 400
+    assert "language" in response.json()["detail"].lower()
+    assert no_background_work == {}
+
+
+def test_process_defaults_to_german_when_no_language_is_given(client, no_background_work):
+    response = client.post(
+        "/process", json={"url": "https://example.com/a", "voice": "Iapetus"}
+    )
+    assert response.status_code == 200
+    assert no_background_work["language"] == "de"
 
 
 def test_a_url_without_a_scheme_is_rejected(client, no_background_work):

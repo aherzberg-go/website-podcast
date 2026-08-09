@@ -22,7 +22,6 @@ TTS_ENDPOINT = "https://texttospeech.googleapis.com/v1beta1/text:synthesize"
 VOICES = ("Iapetus", "Umbriel")
 DEFAULT_VOICE = "Iapetus"
 
-LANGUAGE_CODE = "de-DE"
 SAMPLE_RATE = 24_000
 
 # LINEAR16: two bytes per mono sample. Named because two modules need to agree
@@ -41,8 +40,45 @@ MP3_BITRATE = "64k"
 # Bars in the player's waveform.
 WAVEFORM_BUCKETS = 64
 
-# Output language. Only German until Phase 3 makes this a real choice, but the
-# cache keys carry it from the start so they never have to be rewritten.
+# Everything that depends on the output language, in one place. Keeping the
+# speech code and the style prompt beside the name is deliberate: they used to
+# live in separate constants, and the narration language could disagree with the
+# language actually spoken.
+#
+#   name  — how the language is named to the content model, in English
+#   code  — BCP-47, for the speech API's voice.languageCode
+#   style — the spoken-style instruction sent as the speech request's prompt,
+#           written in the target language because that is what it steers
+#
+# Verified 2026-08-07: both voices (Iapetus, Umbriel) work with all three codes,
+# even though Google's voices.list reports en-US only for them.
+LANGUAGES = {
+    "de": {
+        "name": "German",
+        "code": "de-DE",
+        "style": (
+            "Sprich wie ein ruhiger, sympathischer Podcast-Moderator. "
+            "Natürliches Tempo, warm, nicht werblich."
+        ),
+    },
+    "en": {
+        "name": "English",
+        "code": "en-US",
+        "style": (
+            "Speak like a calm, likeable podcast host. "
+            "Natural pace, warm, not promotional."
+        ),
+    },
+    "fr": {
+        "name": "French",
+        "code": "fr-FR",
+        "style": (
+            "Parle comme un animateur de podcast calme et sympathique. "
+            "Rythme naturel, chaleureux, sans ton publicitaire."
+        ),
+    },
+}
+
 DEFAULT_LANGUAGE = "de"
 
 # The API rejects input.text above 4,000 bytes with a hard error. 3,800 is the
@@ -51,12 +87,6 @@ MAX_CHUNK_BYTES = 3_800
 
 # Billing is by text volume, not by wall-clock time, so concurrency is free.
 TTS_CONCURRENCY = 4
-
-# Identical for every chunk, so the tone stays consistent across the whole piece.
-STYLE_PROMPT = (
-    "Sprich wie ein ruhiger, sympathischer Podcast-Moderator. "
-    "Natürliches Tempo, warm, nicht werblich."
-)
 
 # Regenerable scratch only: narration text and per-chunk audio. Everything
 # under here may be deleted at any time to reclaim space, and on Cloud Run it
