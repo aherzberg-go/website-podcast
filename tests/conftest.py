@@ -37,6 +37,8 @@ def temporary_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(config, "CHUNK_DIR", tmp_path / "cache" / "chunks")
     monkeypatch.setattr(config, "STORE_DIR", tmp_path / "episodes")
+    # No test may reach a bucket, whether or not the shell has GCS_BUCKET set.
+    monkeypatch.setattr(config, "GCS_BUCKET", "")
     return tmp_path
 
 

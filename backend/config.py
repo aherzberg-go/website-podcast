@@ -131,6 +131,19 @@ CHUNK_DIR = CACHE_DIR / "chunks"
 # is gone.
 STORE_DIR = Path(__file__).parent / "episodes"
 
+# Set to a bucket name to keep episodes in the cloud; empty means the local
+# filesystem. One setting rather than a separate on/off flag, so the two cannot
+# disagree about where episodes live.
+GCS_BUCKET = os.environ.get("GCS_BUCKET", "")
+
+# The project's Firestore database is shared, so the collection name is specific.
+FIRESTORE_COLLECTION = os.environ.get("FIRESTORE_COLLECTION", "podcast_episodes")
+
+# Objects fetched from the bucket are cached on the instance so that seeking does
+# not re-download the whole episode. That scratch is in the container's memory,
+# so it is capped. Raising this means raising the deployed --memory.
+AUDIO_SCRATCH_MB = 200
+
 _client = None
 
 
