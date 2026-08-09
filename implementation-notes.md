@@ -895,3 +895,26 @@ bar clears the home indicator in a standalone window. None of that can be
 answered from a desktop viewport, and none of it has been tried. The
 `padding: 10px 0 18px` on the tab bar is the design's guess at clearing the home
 indicator and remains a guess until someone looks.
+
+### What the code review caught afterwards
+
+**The mini-player covered the audio-load-failure line.** `#playbar` had been
+given a bottom reserve for the tab bar but not for the pill, and the two are
+always on screen together in the one case that matters: a failed load happens on
+the way into an episode, so `nowPlaying` is set and the pill is docked. Measured
+at 390px with a long library scrolled to the bottom, the sentence explaining why
+nothing plays sat entirely behind the pill — the user got a dead pill and no
+reason. `.has-mini #playbar` now reserves both.
+
+**The play button was never the size the design asks for.** Below 720px
+`.player-controls .btn-play` and `.player-controls .btn` weigh exactly the same,
+and the generic one came second, so the primary control rendered at 44px/12px —
+identical to the −15 s and +30 s buttons beside it. Pre-existing, and invisible
+unless measured, because the shape is right and only the size is wrong. The two
+rules are now in the order their specificity requires, with a comment saying so.
+
+**The pill was pointer-only.** It was a `<div>` with a click handler: no role, no
+tab stop, nothing announced. Its title is now a real `<a href="#folge/…">`, which
+gives the keyboard and a screen reader the same destination the tap has. A link
+rather than `role="button"` on the pill itself, because the pause button inside
+it may not sit inside another control.

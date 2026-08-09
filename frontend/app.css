@@ -407,7 +407,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     background: var(--color-surface); box-shadow: var(--shadow-md);
   }
   .mini .btn { width: 40px; height: 40px; padding: 0; flex: none; }
-  .mini .ep-title { font-size: 13px; }
+  /* The title is an <a>, so the design system's accent link colour and
+     underline offset have to come back off it — it reads as the pill's title,
+     not as a link in prose. `display: block` so the ellipsis still applies. */
+  .mini .ep-title { display: block; font-size: 13px;
+                    color: inherit; text-decoration: none; }
   .mini .ep-progress { height: 3px; margin-top: 5px; }
   /* Its own class rather than the rows' .ep-dur: that one is display:none at
      this width, which is the whole point of the meta line below. */
@@ -444,14 +448,26 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   /* #playbar sits after .pad, so .pad's reserve does not cover it: on a long
      page the load-failure line would end up under the fixed tab bar. It only
-     takes up room when it is revealed, which is only for that line. */
+     takes up room when it is revealed, which is only for that line.
+     The pill has to be counted too, and always is when it matters: a failed
+     load happens on the way into an episode, so `nowPlaying` is set and the
+     mini-player is on screen. Reserving only the tab bar left the one sentence
+     explaining why nothing plays completely hidden behind it. */
   #playbar { padding: 0 var(--space-4) calc(var(--app-tabbar-h) + var(--space-4)); }
+  .has-mini #playbar {
+    padding-bottom: calc(var(--app-tabbar-h) + var(--app-mini-h) + var(--space-4));
+  }
 
   .wf { height: 36px; gap: 2px; }
   .wf > i { width: 2px; }
   .player { padding: var(--space-4); gap: var(--space-3); }
-  .player-controls .btn-play { width: 56px; height: 56px; font-size: 20px; }
+  /* The skip buttons first, the play button after: the two selectors weigh
+     exactly the same, so whichever comes last wins outright. The other way
+     round — which is how this stood — the play button silently came out 44px
+     at 12px, the same size as the two beside it, and 2c's whole point is that
+     the primary control is bigger than they are. */
   .player-controls .btn { width: 44px; height: 44px; padding: 0; font-size: 12px; }
+  .player-controls .btn-play { width: 56px; height: 56px; font-size: 20px; }
 
   /* 2c reflows this row to −15 / play / +30 with the clock pushed right, and
      puts the speed control on a full-width row underneath. All four of those

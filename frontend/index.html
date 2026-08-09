@@ -147,11 +147,16 @@
 
   <!-- Docked above the tab bar below 720px, whenever something is loaded and the
        player screen is not open. It draws from `nowPlaying`; it does not contain
-       the <audio> element, which must never move. -->
+       the <audio> element, which must never move.
+       The title is a real link, not a styled div: tapping anywhere on the pill
+       opens the player, and without the link that gesture would be the only way
+       — unreachable by keyboard and not announced as anything by a screen
+       reader. A link rather than role="button" on the pill itself, because the
+       pause button inside it may not sit inside another control. -->
   <div class="mini" id="mini" hidden>
     <button class="btn btn-primary" id="mini-toggle" aria-label="Abspielen oder anhalten">▶</button>
     <div class="ep-main">
-      <div class="ep-title" id="mini-title"></div>
+      <a class="ep-title" id="mini-title" href="#bibliothek"></a>
       <div class="ep-progress"><i id="mini-fill"></i></div>
     </div>
     <span class="mini-time" id="mini-time"></span>

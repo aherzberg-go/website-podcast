@@ -422,7 +422,11 @@ function updateMini() {
   if (!show) return;
 
   const episode = nowPlaying.episode;
-  $('#mini-title').textContent = episode.title || episode.host || 'Ohne Titel';
+  const title = $('#mini-title');
+  title.textContent = episode.title || episode.host || 'Ohne Titel';
+  // The keyboard's way to the player; the pill's own click handler is the
+  // pointer's. Both land on the same screen.
+  title.href = `#folge/${nowPlaying.key}`;
   $('#mini-toggle').textContent = nowPlaying.playing ? '⏸' : '▶';
   const total = episode.duration || audio.duration || 0;
   const fraction = total ? Math.min(1, audio.currentTime / total) : 0;
