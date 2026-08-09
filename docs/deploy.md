@@ -228,12 +228,46 @@ gcloud projects add-iam-policy-binding go-de-internal-aherzberg --member="servic
 
 ## 7. Redeploying an already-configured service
 
+Section 3's command again, with **one** change: `--update-env-vars` in place of
+`--set-env-vars`.
+
 ```bash
-gcloud beta run deploy url-zu-podcast --source . --region europe-west4 --update-env-vars GCS_BUCKET=go-de-internal-aherzberg-podcast
+gcloud beta run deploy url-zu-podcast \
+  --source . \
+  --region europe-west4 \
+  --service-account podcast-run@go-de-internal-aherzberg.iam.gserviceaccount.com \
+  --no-allow-unauthenticated \
+  --iap \
+  --no-cpu-throttling \
+  --min-instances=0 \
+  --max-instances=1 \
+  --memory=1Gi \
+  --update-env-vars GCS_BUCKET=go-de-internal-aherzberg-podcast
 ```
 
-`--update-env-vars`, never `--set-env-vars`: the latter drops the three
-variables set in section 3.
+Two things about that:
+
+- **`--update-env-vars`, never `--set-env-vars`.** `--set` replaces the whole
+  environment, so it would drop `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`
+  and `GOOGLE_GENAI_USE_VERTEXAI`. `--update` adds or overwrites the one named
+  and leaves the rest alone.
+- **Repeat every other flag, even though a redeploy inherits them.** `gcloud run
+  deploy` keeps settings you do not pass, so a shorter command works. It is
+  still not worth relying on: dropping `--no-cpu-throttling` makes the app
+  *appear to hang* mid-synthesis with the money already spent, and dropping
+  `--memory=1Gi` kills the container silently on a long episode. Both failures
+  look like a bug in the app rather than a missing flag. One long command
+  removes the question.
+
+Then check the settings actually survived — this is two seconds and it is the
+only thing that would catch a silently throttled revision before an episode
+does:
+
+```bash
+gcloud run services describe url-zu-podcast --region=europe-west4 --format='value(spec.template.metadata.annotations["run.googleapis.com/cpu-throttling"], spec.template.spec.containers[0].resources.limits.memory, spec.template.spec.serviceAccountName)'
+```
+
+Expect `false`, `1Gi`, `podcast-run@…`.
 
 Then confirm the point of it all:
 
