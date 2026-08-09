@@ -184,6 +184,14 @@ def snapshot(job: Job) -> dict:
         "host": job.host,
         "words": job.words,
         "chars": job.chars,
+        # The length policy, as facts rather than as a rule the card re-derives.
+        # The refusal has to explain itself — how long this article would run to,
+        # and how long is allowed — and both numbers are decided here. Mirroring
+        # the rate and the ceiling into app.js instead meant that moving either
+        # left the card confidently quoting a policy that no longer existed,
+        # with nothing to fail.
+        "longest_seconds": pricing.longest_seconds(job.words),
+        "ceiling_seconds": config.MAX_EPISODE_SECONDS,
         "chunks_done": job.chunks_done,
         "chunks_total": job.chunks_total,
         "text_from_cache": job.text_from_cache,
@@ -431,10 +439,9 @@ def run(
     job.voice = voice
     job.language = language
     job.state = "running"
-    job.stage = STAGES["queued"]
+    job.stage = STAGES["fetching"]
     job.progress = 0.0
     try:
-        job.stage = STAGES["fetching"]
         # The clock starts with the work: `elapsed` is divided by the chunks
         # done to project a finishing time, and is shown afterwards as how long
         # the episode took. A wait counted into it would overstate both.

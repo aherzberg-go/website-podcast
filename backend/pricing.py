@@ -100,11 +100,16 @@ def synthesis_estimate_eur(words: int, chars: int) -> float:
 
 
 def estimated_total_eur(words: int, chars: int) -> float:
-    """What an episode will cost. Known as soon as the narration exists."""
-    predicted = narration_cost_eur(chars) + synthesis_cost_eur(
-        estimate_seconds(words), chars
+    """What an episode will cost. Known as soon as the narration exists.
+
+    Built from synthesis_estimate_eur rather than re-deriving it, so that the
+    two figures shown side by side — this one on the running card, the speech
+    half in the approval dialog — cannot drift apart. Their difference is the
+    text step, and it has to stay that.
+    """
+    return narration_cost_eur(chars) * ESTIMATE_MARGIN + synthesis_estimate_eur(
+        words, chars
     )
-    return predicted * ESTIMATE_MARGIN
 
 
 def actual_total_eur(seconds: float, chars: int) -> float:

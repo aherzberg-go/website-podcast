@@ -42,6 +42,21 @@ def test_tts_endpoint_is_cloud_text_to_speech_not_vertex():
     )
 
 
+def test_deployed_without_a_bucket_the_app_refuses_to_start(monkeypatch):
+    # Silently storing episodes on the container's in-memory filesystem is the
+    # exact bug the bucket exists to fix, and it fails invisibly. Reimported
+    # because the check runs once, at import.
+    import importlib
+
+    monkeypatch.setenv("K_SERVICE", "url-zu-podcast")
+    monkeypatch.delenv("GCS_BUCKET", raising=False)
+    with pytest.raises(RuntimeError, match="GCS_BUCKET"):
+        importlib.reload(config)
+    # Put the module back the way the rest of the suite expects it.
+    monkeypatch.delenv("K_SERVICE")
+    importlib.reload(config)
+
+
 def test_pipeline_error_carries_a_user_facing_message():
     err = errors.PipelineError(errors.RETRIEVAL_FAILED)
     assert str(err) == "Could not retrieve content from this URL."

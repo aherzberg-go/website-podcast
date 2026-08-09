@@ -10,6 +10,7 @@ cost has already been incurred.
 """
 
 import logging
+from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -114,11 +115,24 @@ def audio_file(audio_id: str) -> FileResponse:
     # belongs to neither half of the storage split.
     if not disk.is_valid_key(audio_id):
         raise HTTPException(status_code=400, detail="Invalid audio id")
-    if not store.has_audio(audio_id):
+    path = store.local_audio(audio_id)
+    if path is None:
         raise HTTPException(status_code=404, detail="Unknown audio id")
     # Starlette's FileResponse answers Range requests with 206, which is what
-    # lets the player seek without downloading the whole episode first.
-    return FileResponse(store.audio_path(audio_id), media_type=store.AUDIO_MEDIA_TYPE)
+    # lets the player seek without downloading the whole episode first. That is
+    # why the store hands back a file rather than a stream.
+    return FileResponse(path, media_type=store.AUDIO_MEDIA_TYPE)
+
+
+@app.get("/export")
+def export() -> dict:
+    """Every metadata record, for keeping a copy somewhere.
+
+    The audio is recoverable — a deleted bucket object comes back for seven days,
+    and everything measured from it can be recomputed. A lost record cannot be:
+    the title and the creation date exist nowhere else.
+    """
+    return {"episodes": [asdict(episode) for episode in store.list_meta()]}
 
 
 @app.get("/")

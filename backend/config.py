@@ -144,6 +144,15 @@ FIRESTORE_COLLECTION = os.environ.get("FIRESTORE_COLLECTION", "podcast_episodes"
 # so it is capped. Raising this means raising the deployed --memory.
 AUDIO_SCRATCH_MB = 200
 
+# Deployed without a bucket, episodes would land on an in-memory filesystem and
+# vanish with the container — the exact bug the bucket exists to fix, and a
+# silent one. Refuse to start instead.
+if ON_CLOUD_RUN and not GCS_BUCKET:
+    raise RuntimeError(
+        "Running on Cloud Run with no GCS_BUCKET set: episodes would be lost. "
+        "Set GCS_BUCKET on the service."
+    )
+
 _client = None
 
 

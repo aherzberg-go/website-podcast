@@ -272,6 +272,36 @@ def test_an_interrupted_metadata_write_leaves_no_truncated_record(monkeypatch):
     assert list(store.meta_path("0123456789abcdef").parent.glob("*.tmp")) == []
 
 
+def test_local_audio_returns_a_path_when_the_file_exists():
+    store.save_audio("0123456789abcdef", b"bytes")
+    path = store.local_audio("0123456789abcdef")
+    assert path is not None and path.read_bytes() == b"bytes"
+
+
+def test_local_audio_returns_none_when_it_does_not():
+    assert store.local_audio("0123456789abcdef") is None
+
+
+def test_the_cloud_half_is_used_when_a_bucket_is_configured(monkeypatch):
+    calls = []
+    monkeypatch.setattr(config, "GCS_BUCKET", "some-bucket")
+    monkeypatch.setattr(store, "_cloud", lambda: _FakeCloud(calls))
+    store.save_audio("0123456789abcdef", b"bytes")
+    store.load_meta("0123456789abcdef")
+    assert calls == ["save_audio", "load_meta"]
+
+
+class _FakeCloud:
+    def __init__(self, calls):
+        self.calls = calls
+
+    def __getattr__(self, name):
+        def record(*args, **kwargs):
+            self.calls.append(name)
+            return None
+        return record
+
+
 def test_delete_removes_both_audio_and_metadata():
     store.save_audio("0123456789abcdef", b"bytes")
     store.save_meta(an_episode())

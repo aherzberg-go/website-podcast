@@ -24,6 +24,20 @@ from backend import config, disk
 logger = logging.getLogger(__name__)
 
 
+def _cloud():
+    """The cloud half, or None when episodes live on the filesystem.
+
+    Imported here rather than at module scope so that a local run never loads
+    the cloud SDKs — which is also what guarantees the test suite cannot reach a
+    network.
+    """
+    if not config.GCS_BUCKET:
+        return None
+    from backend import store_cloud
+
+    return store_cloud
+
+
 @dataclass
 class Episode:
     """One finished episode.
@@ -116,6 +130,9 @@ def has_audio(key: str) -> bool:
     """Whether the audio alone is present. Stays public and separate from
     is_complete because blob existence is the primitive that survives the move
     to Cloud Storage, where it becomes a bucket lookup."""
+    cloud = _cloud()
+    if cloud:
+        return cloud.has_audio(key)
     return audio_path(key).exists()
 
 
@@ -138,7 +155,24 @@ def save_audio(key: str, data: bytes) -> None:
     a truncated episode that is served forever and never repaired. Renaming a
     complete temporary file into place makes that state unreachable.
     """
+    cloud = _cloud()
+    if cloud:
+        return cloud.save_audio(key, data)
     disk.write_bytes_atomic(audio_path(key), data)
+
+
+def local_audio(key: str) -> Path | None:
+    """A local path for this episode's audio, or None if there is no episode.
+
+    The audio route needs a real file: the response class that serves it is what
+    answers byte-range requests, and that is what lets the player seek. The cloud
+    half fetches the object into instance-local scratch to satisfy this.
+    """
+    cloud = _cloud()
+    if cloud:
+        return cloud.local_audio(key)
+    path = audio_path(key)
+    return path if path.exists() else None
 
 
 def save_meta(episode: Episode) -> None:
@@ -149,6 +183,9 @@ def save_meta(episode: Episode) -> None:
     final name would be a permanently broken episode. load_meta's decode guard
     stays as well — it also catches corruption this module never caused.
     """
+    cloud = _cloud()
+    if cloud:
+        return cloud.save_meta(episode)
     disk.write_text_atomic(
         meta_path(episode.key),
         json.dumps(asdict(episode), ensure_ascii=False, indent=1),
@@ -161,6 +198,9 @@ def _from_dict(raw: dict) -> Episode:
 
 
 def load_meta(key: str) -> Episode | None:
+    cloud = _cloud()
+    if cloud:
+        return cloud.load_meta(key)
     path = meta_path(key)
     if not path.exists():
         return None
@@ -183,6 +223,9 @@ def load_meta(key: str) -> Episode | None:
 def list_meta() -> list[Episode]:
     """Every stored episode, newest first. Unreadable records are skipped
     rather than allowed to break the whole library."""
+    cloud = _cloud()
+    if cloud:
+        return cloud.list_meta()
     episodes = []
     for path in _directory().glob("*.json"):
         episode = load_meta(path.stem)
@@ -196,5 +239,8 @@ def list_meta() -> list[Episode]:
 
 
 def delete(key: str) -> None:
+    cloud = _cloud()
+    if cloud:
+        return cloud.delete(key)
     audio_path(key).unlink(missing_ok=True)
     meta_path(key).unlink(missing_ok=True)

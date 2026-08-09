@@ -207,6 +207,29 @@ def test_path_traversal_in_the_audio_id_is_refused(client):
     assert response.status_code in (400, 404)
 
 
+def test_audio_still_answers_a_range_request(client):
+    from backend import store
+
+    store.save_audio("0123456789abcdef", bytes(range(256)) * 100)
+    response = client.get("/audio/0123456789abcdef", headers={"Range": "bytes=100-199"})
+    assert response.status_code == 206
+    assert response.headers["content-range"] == "bytes 100-199/25600"
+    assert len(response.content) == 100
+
+
+def test_export_returns_every_record(client):
+    from backend import store
+
+    store.save_meta(store.Episode(key="a" * 16, title="Eins", created="2026-08-01T00:00:00Z"))
+    store.save_meta(store.Episode(key="b" * 16, title="Zwei", created="2026-08-02T00:00:00Z"))
+    payload = client.get("/export").json()
+    assert [e["title"] for e in payload["episodes"]] == ["Zwei", "Eins"]   # newest first
+
+
+def test_export_of_an_empty_library_is_an_empty_list(client):
+    assert client.get("/export").json() == {"episodes": []}
+
+
 def test_root_serves_the_frontend(client):
     response = client.get("/")
     assert response.status_code == 200
