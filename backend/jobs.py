@@ -51,6 +51,7 @@ _ERROR_KINDS = {
     errors.AUTH_EXPIRED: "auth",
     errors.SYNTHESIS_FAILED: "synthesis",
     errors.FFMPEG_MISSING: "synthesis",
+    errors.TOO_LONG: "too_long",
 }
 
 
@@ -444,6 +445,19 @@ def run(
         job.words = len(text.split())
         if parsed.title:  # the article's own title beats the URL slug
             job.title = parsed.title
+
+        # Refused, not offered for approval: a click could only ever end in an
+        # error card. The article costs the text step and nothing more.
+        seconds = pricing.estimate_seconds(job.words)
+        if seconds > config.MAX_EPISODE_SECONDS:
+            logger.warning(
+                "Refusing %d words (~%.0f min), ceiling is %.0f min",
+                job.words,
+                seconds / 60,
+                config.MAX_EPISODE_SECONDS / 60,
+            )
+            raise errors.PipelineError(errors.TOO_LONG)
+
         # The only figure that exists before an Episode does. Everything
         # below replaces it with the measured one.
         job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)

@@ -762,6 +762,59 @@ def test_the_wait_for_a_click_is_not_counted_as_work(stub_pipeline):
     assert jobs.snapshot(job)["elapsed"] < 0.3
 
 
+def over_the_ceiling() -> str:
+    """A narration comfortably past config.MAX_EPISODE_SECONDS."""
+    return "Wort " * int(config.MAX_EPISODE_SECONDS / 60 * 200)
+
+
+def test_an_article_over_the_ceiling_is_refused_before_any_speech(stub_pipeline):
+    # stub_pipeline["text"] is the narration the fake fetch returns — set it
+    # rather than re-patching fetch_narration with another copy of its signature.
+    stub_pipeline["text"] = over_the_ceiling()
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+    assert job.state == "error"
+    assert job.error == errors.TOO_LONG
+    assert job.error_kind == "too_long"
+    assert stub_pipeline["synth"] == 0
+
+
+def test_the_ceiling_still_refuses_when_confirmation_is_switched_off(stub_pipeline):
+    # The whole point of a hard limit: the dialog can be suppressed, and then
+    # nothing else is watching.
+    stub_pipeline["text"] = over_the_ceiling()
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+    assert job.state == "error"
+    assert stub_pipeline["synth"] == 0
+
+
+def test_an_article_over_the_ceiling_is_never_offered_for_approval(stub_pipeline):
+    # Refused, not offered: approving something the app will not build is a
+    # click that can only end in an error card.
+    stub_pipeline["text"] = over_the_ceiling()
+    job = jobs.create()
+    thread = run_in_thread(job, "https://example.com/a", confirm=True)
+    thread.join(timeout=5)
+    assert job.state == "error"
+    assert stub_pipeline["synth"] == 0
+
+
+def test_the_refusal_says_how_long_the_article_was(stub_pipeline):
+    stub_pipeline["text"] = over_the_ceiling()
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+    # The card needs the numbers to explain itself; they are already on the job.
+    assert job.words > 0
+    assert jobs.snapshot(job)["words"] == job.words
+
+
+def test_an_article_inside_the_ceiling_is_not_refused(stub_pipeline):
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+    assert job.state == "done"
+
+
 def test_a_second_job_synthesizes_while_the_first_is_still_fetching(monkeypatch):
     """The gate must protect synthesis, not the fetch.
 

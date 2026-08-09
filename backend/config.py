@@ -88,6 +88,18 @@ MAX_CHUNK_BYTES = 3_800
 # Billing is by text volume, not by wall-clock time, so concurrency is free.
 TTS_CONCURRENCY = 4
 
+# The longest episode this will synthesize, in seconds of audio. A hard limit
+# rather than a warning, because the approval dialog can be suppressed for small
+# amounts and then nothing else is watching.
+#
+# The value is set by container memory, which scales with episode length at
+# roughly six times the assembled audio plus 75 MB — a model that reproduces the
+# one real measurement (351 MB for 16 minutes) exactly. 30 minutes needs
+# ~593 MB, comfortably inside the deployed 1 GiB even if that model is 50%
+# optimistic. Raising this means raising --memory too: exceeding it is a silent
+# kill, with no error and the money already spent.
+MAX_EPISODE_SECONDS = 1800
+
 # How long a job waits for a human to approve the spend before giving up. The
 # deployed container stops well before this once the browser stops polling; the
 # timeout exists so a local run does not accumulate parked threads.

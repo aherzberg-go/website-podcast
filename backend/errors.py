@@ -7,6 +7,7 @@ AUTH_EXPIRED = (
 )
 SYNTHESIS_FAILED = "Speech synthesis failed. Please try again."
 FFMPEG_MISSING = "ffmpeg is not installed. Please run: brew install ffmpeg"
+TOO_LONG = "This article is too long to synthesize. Try a shorter one."
 
 # Substrings that identify an expired Application Default Credentials session.
 # The raw failure is an opaque HTTP 401, so we match on what the SDKs actually
