@@ -468,6 +468,21 @@ cold open rather than at zero, which is what the instruction asks for.
   prompt changed, so cached narration has no markers and a cached run would look
   like a bug in the new code.
 
+### Both voices really do speak all three languages
+
+Re-verified on the wire, one short sentence per combination, because Google's
+`voices.list` reports `en-US` only for Iapetus and Umbriel and a silently
+ignored `languageCode` would have been audible but not visible:
+
+```
+de Iapetus 4.13s   de Umbriel 4.45s
+en Iapetus 5.21s   en Umbriel 4.89s
+fr Iapetus 5.81s   fr Umbriel 5.49s
+```
+
+The durations track the sentence lengths (French longest, German shortest),
+which is what an ignored language code would not have produced.
+
 ### Two URLs that no longer retrieve
 
 `simonwillison.net/2026/Aug/2/prompt-caching/` was listed in the plan as
