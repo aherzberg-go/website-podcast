@@ -829,3 +829,69 @@ would fail every episode write with the (now honest) permission error.
 Nothing has been verified against the real service yet: no episode has been made
 since the change, so the claim this whole step exists to make — an episode still
 plays after the container has been replaced — is untested.
+
+---
+
+## Step 6 — the mobile shell: bottom tabs and a mini-player (2026-08-09)
+
+The 720px layout in `app.css` had been written months before the screens it
+describes existed, and this was the first walk through all of it at 390px. Most
+of it was right. What was not:
+
+### What the walk turned up
+
+**The player's controls ran off the screen.** The speed control was supposed to
+drop to its own full-width row; it never did, because it lives inside
+`.player-right`, which does not wrap. At 390px the "2,0×" option was simply off
+the right edge, unreachable. `.player-right` now steps out of the box tree at
+this width (`display: contents`) so its children can be ordered against the play
+button and the clock, which is what 2c draws: −15 / play / +30 with the clock
+pushed right, speed on the row below.
+
+**The approval dialog was no longer modal.** The tab bar and the mini-player are
+fixed at `z-index: 20`; the design system gives `.dialog-backdrop` no stacking
+order at all, so both painted *over* the modal. A tap on Bibliothek would have
+walked away from a dialog waiting for an answer about money. The backdrop now
+sits at `z-index: 30`.
+
+**A long word was silently cut off.** `.pad` clips rather than scrolls, so one
+unbroken token — a German compound, a URL read out in the narration — ran past
+the column and the end of it just vanished. Titles, chapter rows and the
+transcript now break; the flex and grid items also needed `min-width: 0`,
+because their default `min-width: auto` holds them at least as wide as their
+longest word and the break alone does nothing.
+
+**The audio-load-failure line could hide under the tab bar.** `#playbar` sits
+after `.pad`, so `.pad`'s bottom reserve does not cover it. It has its own now.
+
+**The library's duration was already fixed.** The plan reported
+`meta.dataset.dur` as missing; it is set at `frontend/app.js:1229`. Nothing to do.
+
+### Deviations from the plan
+
+- **The back chevron goes before the brand, not after.** `.nav-brand` carries
+  `margin-right: auto`, so "after the brand" would have thrown it to the far
+  right of the header. 2c puts it on the left, which is also where a back
+  control belongs.
+- **Its CSS is scoped `.app-nav .nav-back`, not `.nav-back`.** The breakpoint's
+  own `.app-nav a { display: none }` is more specific than a bare class and
+  would have hidden the chevron in the one place it is needed. Same reason its
+  `[hidden]` rule is scoped that far as well.
+- **The pill's clock has its own `.mini-time` class** rather than the rows'
+  `.ep-dur`, which is `display: none` at this width — that is the whole point of
+  the meta line the library folds it into.
+- **`refreshMini()` dropped.** It was a wrapper that only called `updateMini()`;
+  `route()` calls that directly.
+- **The 390px screenshots are not committed.** The repository tracks no binaries
+  at all — the mockups directory is in `.gitignore` — and starting now for a set
+  of phone screenshots was not worth the precedent. Every screen was walked and
+  compared against turn 2 of the canvas in the browser.
+
+### Not done
+
+**Step 5 of task 4 — the check on a real phone.** Background playback with the
+screen locked, the lock-screen title, the home-screen icon, and whether the tab
+bar clears the home indicator in a standalone window. None of that can be
+answered from a desktop viewport, and none of it has been tried. The
+`padding: 10px 0 18px` on the tab bar is the design's guess at clearing the home
+indicator and remains a guess until someone looks.

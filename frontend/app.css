@@ -173,6 +173,12 @@
    screen, and the page looks frozen. */
 .dialog-backdrop[hidden] { display: none; }
 
+/* Above the tab bar and the mini-player, which are fixed at z-index 20. A modal
+   the tab bar sits on top of is not modal: the approval dialog is waiting for an
+   answer, and a tap on Bibliothek would leave it there. styles.css gives the
+   backdrop no stacking order of its own and is not ours to edit. */
+.dialog-backdrop { z-index: 30; }
+
 .approve-lede { margin: 0 0 var(--space-4); font-size: 14px; line-height: 1.7; }
 
 .cost {
@@ -250,6 +256,15 @@
 .chapter time { color: var(--color-neutral-600); font-variant-numeric: tabular-nums; }
 .chapter.is-current { color: var(--color-accent-700); font-weight: 600; }
 .chapter.is-current time { color: inherit; }
+
+/* One unbroken token — a German compound, a URL the narration reads out — is
+   wider than a 390px column, and .pad clips rather than scrolls, so the end of
+   the word would simply vanish with nothing to show it had. The flex and grid
+   items need min-width:0 as well: their default min-width:auto holds them at
+   least as wide as their longest word, so the break alone would not help. */
+.player-title, .article-title, .transcript p, .ep-meta { overflow-wrap: break-word; }
+.player-body > * { min-width: 0; }
+.chapter > span { min-width: 0; overflow-wrap: break-word; }
 
 .transcript p { margin: 0; font-size: 14px; line-height: 1.75; color: var(--color-neutral-800); }
 /* The narration is many paragraphs, not the canvas's single placeholder one. */
@@ -342,6 +357,19 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .tabbar, .mini { display: none; }
 
+/* `hidden` alone does not hide these: both set display:flex inside the 720px
+   block, and a class beats the browser's own [hidden] rule. Without these two
+   lines the tab bar and the mini-player stay on screen and nothing warns you —
+   the same trap as .dialog-backdrop above. */
+.tabbar[hidden], .mini[hidden] { display: none; }
+
+/* Mobile only: above the breakpoint the nav links are visible and this would be
+   a second way to do the same thing. Written as .app-nav .nav-back rather than
+   .nav-back because the breakpoint's `.app-nav a { display: none }` is more
+   specific than a bare class and would otherwise hide it there — which is the
+   one place it is needed. */
+.app-nav .nav-back { display: none; }
+
 @media (max-width: 720px) {
   .pad { padding: var(--space-4) var(--space-4) var(--space-6);
          padding-bottom: calc(var(--app-tabbar-h) + var(--space-6)); }
@@ -351,6 +379,16 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .app-nav .nav-brand { font-size: 17px; }
   .app-nav a { display: none; }
   .app-nav .nav-summary { margin-left: auto; font-size: 11px; color: var(--color-neutral-600); }
+
+  /* 2c's back chevron. 44px of tap area without a taller header: the extra
+     height overlaps the header's own vertical padding, which is empty anyway. */
+  .app-nav .nav-back {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 44px; height: 44px; margin-block: -11px;
+    font-size: 20px; line-height: 1;
+    color: var(--color-accent-700); text-decoration: none;
+  }
+  .app-nav .nav-back[hidden] { display: none; }
 
   .tabbar {
     display: flex; position: fixed; inset: auto 0 0 0; z-index: 20;
@@ -371,6 +409,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .mini .btn { width: 40px; height: 40px; padding: 0; flex: none; }
   .mini .ep-title { font-size: 13px; }
   .mini .ep-progress { height: 3px; margin-top: 5px; }
+  /* Its own class rather than the rows' .ep-dur: that one is display:none at
+     this width, which is the whole point of the meta line below. */
+  .mini-time { flex: none; font-size: 11px; color: var(--color-neutral-700);
+               font-variant-numeric: tabular-nums; }
 
   .hero h1 { font-size: 30px; line-height: 1.08; }
   .hero .lede { font-size: 14px; }
@@ -400,16 +442,31 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .job .row .job-meta { flex-basis: 100%; margin-left: 0; }
   .job .job-hint { font-size: 12px; }   /* 3h drops it a step */
 
-  #playbar { padding: 0 var(--space-4) var(--space-6); }
+  /* #playbar sits after .pad, so .pad's reserve does not cover it: on a long
+     page the load-failure line would end up under the fixed tab bar. It only
+     takes up room when it is revealed, which is only for that line. */
+  #playbar { padding: 0 var(--space-4) calc(var(--app-tabbar-h) + var(--space-4)); }
 
   .wf { height: 36px; gap: 2px; }
   .wf > i { width: 2px; }
   .player { padding: var(--space-4); gap: var(--space-3); }
   .player-controls .btn-play { width: 56px; height: 56px; font-size: 20px; }
   .player-controls .btn { width: 44px; height: 44px; padding: 0; font-size: 12px; }
-  .player-right { margin-left: auto; }
-  .player-right .seg { order: 2; }
-  .player-speed { width: 100%; }          /* speed control drops to its own row */
+
+  /* 2c reflows this row to −15 / play / +30 with the clock pushed right, and
+     puts the speed control on a full-width row underneath. All four of those
+     sit inside .player-right, which on a wide screen is the group pushed to the
+     right — so here the wrapper steps out of the box tree and its children
+     become items of the controls row itself, which is the only way they can be
+     ordered against the play button and the clock. Without this the seg stays
+     inside a non-wrapping group and the last speed runs off the screen. */
+  .player-controls { flex-wrap: wrap; gap: var(--space-3); }
+  .player-right { display: contents; }
+  .player-right > .btn:first-child  { order: 1; }   /* −15 s */
+  .player-controls .btn-play        { order: 2; }
+  .player-right > .btn:nth-child(2) { order: 3; }   /* +30 s */
+  .player-time { order: 4; margin-left: auto; font-size: 12px; }
+  .player-speed { order: 5; flex: 1 0 100%; }
   .player-body { grid-template-columns: 1fr; gap: var(--space-4); }
   .player-body.no-chapters .transcript { column-count: 1; }
   .chapter { padding: 12px 0; }

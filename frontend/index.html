@@ -13,6 +13,10 @@
 <div class="app">
 
   <header class="nav app-nav">
+    <!-- Below 720px the header's links are hidden and the player is a sub-view
+         of the library, so this is the only visible way back. Before the brand,
+         where 2c puts it, and never shown above the breakpoint. -->
+    <a href="#bibliothek" class="nav-back" id="nav-back" aria-label="Zurück zur Bibliothek" hidden>‹</a>
     <span class="nav-brand">URL zu Podcast</span>
     <a href="#aufnehmen" data-tab="aufnehmen">Aufnehmen</a>
     <a href="#bibliothek" data-tab="bibliothek">Bibliothek</a>
@@ -129,6 +133,29 @@
       </div>
     </section>
   </main>
+
+  <!-- Below 720px the header's links are hidden and these take over. Fixed to
+       the bottom of the viewport; the extra bottom padding in app.css clears the
+       iOS home indicator. Above 720px app.css hides this entirely. Outside
+       <main> and outside every <section>, like everything below it. -->
+  <nav class="tabbar" aria-label="Hauptnavigation">
+    <a href="#aufnehmen" data-tab="aufnehmen">Aufnehmen</a>
+    <a href="#bibliothek" data-tab="bibliothek">Bibliothek</a>
+    <a href="#stapel" data-tab="stapel">Stapel</a>
+    <a href="#nutzung" data-tab="nutzung">Nutzung</a>
+  </nav>
+
+  <!-- Docked above the tab bar below 720px, whenever something is loaded and the
+       player screen is not open. It draws from `nowPlaying`; it does not contain
+       the <audio> element, which must never move. -->
+  <div class="mini" id="mini" hidden>
+    <button class="btn btn-primary" id="mini-toggle" aria-label="Abspielen oder anhalten">▶</button>
+    <div class="ep-main">
+      <div class="ep-title" id="mini-title"></div>
+      <div class="ep-progress"><i id="mini-fill"></i></div>
+    </div>
+    <span class="mini-time" id="mini-time"></span>
+  </div>
 
   <!-- Outside every section on purpose: a section swap must never stop
        playback, and Phase 8's mini-player depends on this element surviving

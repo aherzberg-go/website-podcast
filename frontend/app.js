@@ -47,15 +47,22 @@ function route() {
   $$('[data-screen]').forEach((section) => {
     section.hidden = section.dataset.screen !== screen;
   });
-  $$('.app-nav a').forEach((link) => {
+  // [data-tab], not '.app-nav a': the header and the mobile tab bar are the same
+  // navigation drawn twice, and both mark the current screen the same way.
+  $$('[data-tab]').forEach((link) => {
     if (link.dataset.tab === SCREENS[screen].tab) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
+  // The only visible way back on a narrow screen, where the nav links are gone.
+  $('#nav-back').hidden = screen !== 'folge';
   // Blobs decorate the Aufnehmen hero only.
   $$('.blob').forEach((blob) => { blob.hidden = screen !== 'aufnehmen'; });
   document.title = screen === 'aufnehmen'
     ? 'URL zu Podcast'
     : `URL zu Podcast — ${SCREENS[screen].title}`;
+  // The mini-player's visibility depends on the route as well as on playback,
+  // so navigating has to re-evaluate it too.
+  updateMini();
   if (ON_SHOW[screen]) ON_SHOW[screen](param);
 }
 
@@ -386,6 +393,52 @@ audio.addEventListener('error', () => {
                    + 'nicht mehr auf dem Server — ein neuer Lauf erzeugt sie wieder.';
   line.hidden = false;
   playbar.hidden = false;
+});
+
+/* ---------- the mini-player ---------------------------------------------- */
+
+/* A third reader of `nowPlaying`, alongside the library's rows and the player
+   screen — which is the reason that object exists rather than the player owning
+   what is playing. Below 720px only; app.css keeps it off wider screens, where
+   the nav is visible and the player is one click away.
+
+   Updated in place like the other two: this runs on every playback notification,
+   several times a second, and rebuilding would make the pill flicker and could
+   interrupt a tap. */
+const mini = $('#mini');
+
+function miniShouldShow() {
+  // Paused counts: the pill is how playback is resumed. On the player screen the
+  // real controls are already on screen, so a second set would only be noise.
+  return Boolean(nowPlaying.key) && parseHash().screen !== 'folge';
+}
+
+function updateMini() {
+  const show = miniShouldShow();
+  mini.hidden = !show;
+  // .has-mini adds the bottom padding that keeps content clear of the pill, and
+  // it has to sit on an ancestor of .pad.
+  $('.app').classList.toggle('has-mini', show);
+  if (!show) return;
+
+  const episode = nowPlaying.episode;
+  $('#mini-title').textContent = episode.title || episode.host || 'Ohne Titel';
+  $('#mini-toggle').textContent = nowPlaying.playing ? '⏸' : '▶';
+  const total = episode.duration || audio.duration || 0;
+  const fraction = total ? Math.min(1, audio.currentTime / total) : 0;
+  $('#mini-fill').style.width = `${Math.round(fraction * 100)}%`;
+  $('#mini-time').textContent = clock(audio.currentTime);
+}
+
+$('#mini-toggle').addEventListener('click', (event) => {
+  // Without this the tap also reaches the pill and navigates away from wherever
+  // the user is, which is the opposite of what a pause button should do.
+  event.stopPropagation();
+  togglePlay();
+});
+
+mini.addEventListener('click', () => {
+  if (nowPlaying.key) location.hash = `#folge/${nowPlaying.key}`;
 });
 
 /* ---------- form state --------------------------------------------------- */
@@ -1673,10 +1726,11 @@ $('#url').addEventListener('keydown', (event) => {
 ON_SHOW.bibliothek = loadLibrary;
 ON_SHOW.folge = showEpisode;
 
-// Both screens are updated in place, never rebuilt: this fires several times a
+// All three are updated in place, never rebuilt: this fires several times a
 // second, and a rebuild would drop focus and fight the user's scrolling.
 onPlaybackChange(markPlayingRow);
 onPlaybackChange(updatePlayer);
+onPlaybackChange(updateMini);
 
 route();
 restoreJob();

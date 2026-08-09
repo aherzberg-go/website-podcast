@@ -66,11 +66,13 @@ timestamps landed 2026-08-09 (Step 3); the episode library and the player landed
 `docs/superpowers/plans/2026-08-08-phase-2-frontend-aufnehmen.md` for Phase 2,
 `docs/superpowers/plans/2026-08-09-step-3-language-titles-chapters.md` for
 Step 3, `docs/superpowers/plans/2026-08-09-step-5-library-and-player.md` for
-Step 5, and `implementation-notes.md` for what was learned while building them.
+Step 5, `docs/superpowers/plans/2026-08-09-step-6-mobile.md` for the mobile
+shell (Step 6, landed 2026-08-09), and `implementation-notes.md` for what was
+learned while building them.
 
 ```bash
 uv sync                                        # install
-uv run pytest                                  # 290 tests, no network access
+uv run pytest                                  # 292 tests, no network access
 uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
 ```
 
@@ -99,15 +101,24 @@ single `<audio>` element survives tab switches. Plain HTML, CSS and vanilla
 ES2022 — **no framework, no build step, no npm, no TypeScript.** That is a
 project constraint, not an oversight.
 
-Aufnehmen, Bibliothek and the player are built. Stapel and Nutzung still ship as
-honest "kommt in einer späteren Version" panels.
+Aufnehmen, Bibliothek, the player and the mobile shell are built. Stapel and
+Nutzung still ship as honest "kommt in einer späteren Version" panels.
 
 **What is playing lives in one module-level object, `nowPlaying`, not in the
 player screen.** Three things read it — the library (which row to mark and how
 far its bar goes), the player (the waveform, the clock, the current chapter),
-and the mobile mini-player of the next step. Screens subscribe with
-`onPlaybackChange` and update *in place*: that fires several times a second, and
-rebuilding a list there drops keyboard focus and fights the user's scrolling.
+and the mobile mini-player (the title, the bar, the clock, the glyph). Screens
+subscribe with `onPlaybackChange` and update *in place*: that fires several
+times a second, and rebuilding a list there drops keyboard focus and fights the
+user's scrolling.
+
+**Below 720px the header's links are replaced by a fixed bottom tab bar, and a
+mini-player docks above it** whenever an episode is loaded and the player screen
+is not open — paused included, because the pill is how playback is resumed.
+Tapping the pill opens the player; tapping its button toggles play without
+navigating. Both live outside `<main>` and outside every `<section>`. The player
+screen gets a back chevron in the header, because with the nav links hidden
+there is otherwise no way back. None of the three appear above 720px.
 
 **The `<audio>` element is never moved in the DOM.** It sits outside every
 `<section>` and outside any container a render function replaces. Carrying it
@@ -130,7 +141,16 @@ Both stylesheets are vendored from
   top of the design system: `<div class="card job">`, never `<div class="job">`.
   Watch one trap: several classes here set `display`, which outranks the
   browser's own `[hidden]` rule — so `hidden` alone does not hide a
-  `.dialog-backdrop` or a `.row`. Both places that need it say so explicitly.
+  `.dialog-backdrop`, a `.row`, a `.tabbar`, a `.mini` or the `.nav-back`
+  chevron. Every place that needs it says so explicitly, and the chevron's rule
+  has to be scoped `.app-nav .nav-back` because the breakpoint's own
+  `.app-nav a { display: none }` outranks a bare class.
+
+  A second trap the mobile shell introduced: the tab bar and the mini-player are
+  `position: fixed` at `z-index: 20`, and the design system gives
+  `.dialog-backdrop` no stacking order at all. `app.css` puts the backdrop at 30
+  so a modal stays modal — without it the tab bar sits on top of a dialog that
+  is waiting for an answer about money.
 
 Rules the design imposes and the code depends on: the content column hugs the
 left and never gets `margin-inline: auto`; one breakpoint at 720px; no inline
