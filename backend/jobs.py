@@ -65,6 +65,10 @@ class Job:
     # back from the input box, it would silently retry whatever is in there now.
     url: str = ""
     voice: str = ""
+    # On the record for the same reason as `voice`: the chunk cache is keyed by
+    # language, so a retry that picked the language up from the form instead
+    # would re-pay for every chunk whenever the form had moved on.
+    language: str = ""
     # Everything below exists so the UI can render the designed cards without
     # parsing `stage` or matching on an English error string.
     title: str = ""
@@ -124,6 +128,7 @@ def snapshot(job: Job) -> dict:
         "has_text": job.text is not None,
         "url": job.url,
         "voice": job.voice,
+        "language": job.language,
         "title": job.title,
         "host": job.host,
         "words": job.words,
@@ -292,6 +297,7 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
     # already know which article to offer a retry for.
     job.url = url
     job.voice = voice
+    job.language = language
     job.state = "running"
     job.stage = STAGES["queued"]
     job.progress = 0.0

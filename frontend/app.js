@@ -126,8 +126,7 @@ audio.addEventListener('error', () => {
 function setBusy(busy) {
   $('#start').disabled = busy;
   $('#url').disabled = busy;
-  $$('#voice input').forEach((radio) => { radio.disabled = busy; });
-  // #language stays disabled either way until Phase 3.
+  $$('#voice input, #language input').forEach((radio) => { radio.disabled = busy; });
 }
 
 function showFormError(message) {
@@ -153,14 +152,16 @@ function announce(message) {
 
 /* ---------- starting a job ----------------------------------------------- */
 
-/* Both arguments are omitted for the Start button, which reads the form. An
-   error card passes the failed job's own url and voice instead: the box is not
-   the source of truth for a retry, since it may have been edited since, and a
-   resumed job must be the article whose paid-for chunks are in the cache. */
-async function start(url, voice) {
+/* Every argument is omitted for the Start button, which reads the form. An
+   error card passes the failed job's own url, voice and language instead: the
+   form is not the source of truth for a retry, since it may have been changed
+   since, and a resumed job must be the article whose paid-for chunks are in the
+   cache — those are keyed by voice and language too. */
+async function start(url, voice, language) {
   const box = $('#url');
   if (url === undefined) url = box.value.trim();
   if (voice === undefined) voice = $('#voice input:checked').value;
+  if (language === undefined) language = $('#language input:checked').value;
   if (!url) { box.focus(); return; }
   // So the field never disagrees with what is actually being worked on.
   box.value = url;
@@ -172,7 +173,7 @@ async function start(url, voice) {
 
   let payload;
   try {
-    payload = await postJson('/process', { url, voice });
+    payload = await postJson('/process', { url, voice, language });
   } catch (err) {
     setBusy(false);
     clearCard();
@@ -602,7 +603,8 @@ function renderError(job) {
   // `server` cards have no job behind them, so they fall back to the box.
   const retryUrl = job.url || undefined;
   const retryVoice = job.voice || undefined;
-  retry.addEventListener('click', () => start(retryUrl, retryVoice));
+  const retryLanguage = job.language || undefined;
+  retry.addEventListener('click', () => start(retryUrl, retryVoice, retryLanguage));
   actions.append(retry);
 
   if (spec.dismiss) {

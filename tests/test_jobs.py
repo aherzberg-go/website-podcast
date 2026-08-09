@@ -266,14 +266,16 @@ def test_snapshot_carries_the_article_identity_immediately(stub_pipeline):
     assert payload["host"] == "martinfowler.com"
 
 
-def test_snapshot_carries_the_url_and_voice_that_were_run(stub_pipeline):
-    # Without these, "try again" retries whatever is in the input box now, which
-    # need not be the article that failed.
+def test_snapshot_carries_the_url_voice_and_language_that_were_run(stub_pipeline):
+    # Without these, "try again" retries whatever the form holds now, which need
+    # not be the article that failed — and a different voice or language means
+    # every already-paid-for chunk is bought a second time.
     job = jobs.create()
-    jobs.run(job, "https://example.com/a", "Umbriel")
+    jobs.run(job, "https://example.com/a", "Umbriel", "fr")
     payload = jobs.snapshot(job)
     assert payload["url"] == "https://example.com/a"
     assert payload["voice"] == "Umbriel"
+    assert payload["language"] == "fr"
 
 
 def test_a_queued_job_already_knows_its_own_article(monkeypatch, stub_pipeline):
@@ -375,7 +377,7 @@ def test_a_pending_job_snapshot_has_every_key_the_ui_reads():
     for key in (
         "state", "stage", "progress", "words", "chars", "chunks_done",
         "chunks_total", "text_from_cache", "title", "host", "elapsed",
-        "cost_eur", "has_text", "url", "voice",
+        "cost_eur", "has_text", "url", "voice", "language",
     ):
         assert key in payload, key
 
