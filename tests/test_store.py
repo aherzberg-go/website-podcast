@@ -23,6 +23,7 @@ def an_episode(**overrides) -> store.Episode:
         cost_eur=0.26,
         peaks=[10, 40, 25],
         chunk_seconds=[120.0, 118.5, 130.2],
+        chapters=[{"title": "Warum überhaupt testen", "start": 120.0}],
     )
     fields.update(overrides)
     return store.Episode(**fields)
@@ -79,6 +80,24 @@ def test_metadata_round_trips():
     store.save_meta(an_episode())
     loaded = store.load_meta("0123456789abcdef")
     assert loaded == an_episode()
+
+
+def test_chapters_round_trip():
+    episode = an_episode(
+        chapters=[{"title": "Eins", "start": 0.0}, {"title": "Zwei", "start": 92.5}]
+    )
+    store.save_meta(episode)
+    assert store.load_meta(episode.key).chapters == [
+        {"title": "Eins", "start": 0.0},
+        {"title": "Zwei", "start": 92.5},
+    ]
+
+
+def test_a_record_written_before_chapters_existed_still_loads():
+    path = store.meta_path("0123456789abcdef")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"key": "0123456789abcdef", "title": "Alt"}', encoding="utf-8")
+    assert store.load_meta("0123456789abcdef").chapters == []
 
 
 def test_absent_metadata_is_none():

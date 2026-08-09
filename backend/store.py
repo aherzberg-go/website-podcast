@@ -49,9 +49,14 @@ class Episode:
     size_bytes: int = 0  # size of the stored MP3
     cost_eur: float = 0.0
     peaks: list[int] = field(default_factory=list)
-    # Per-chunk audio length, in chunk order. Phase 3 turns these into chapter
-    # timestamps by running-sum, which is why they are recorded now.
+    # Per-chunk audio length, in chunk order. Chapter timestamps are running
+    # sums of these, which is why they are recorded.
     chunk_seconds: list[float] = field(default_factory=list)
+    # [{"title": str, "start": float}] — start in seconds from the beginning of
+    # the episode, exact because every chapter begins on a chunk boundary.
+    # Empty when the model emitted no markers; never render an empty list as a
+    # chapter block.
+    chapters: list[dict] = field(default_factory=list)
 
 
 _FIELD_NAMES = {f.name for f in fields(Episode)}

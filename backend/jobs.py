@@ -21,6 +21,7 @@ from backend import (
     content_agent,
     encode,
     errors,
+    narration,
     pricing,
     store,
     tts_agent,
@@ -146,7 +147,7 @@ def _host(url: str) -> str:
 
 
 def _title_from_url(url: str) -> str:
-    """A readable stand-in until Phase 3 has the model supply a real title.
+    """The fallback title, for a narration that carries no [[TITEL:]] marker.
 
     The library needs something to show, and a hash is not it.
     """
@@ -159,19 +160,28 @@ def _title_from_url(url: str) -> str:
 
 
 def _narration(url: str, language: str) -> tuple[str, bool]:
-    """Step A, with its cache checked first. Returns (text, came_from_cache)."""
+    """Step A, with its cache checked first.
+
+    Returns the RAW model output — markers included — and whether it came from
+    the cache. Caching raw means the parser can change without paying again.
+    """
     key = cache.text_key(url, language)
     cached = cache.read_text(key)
     if cached is not None:
         logger.info("Narration served from cache")
         return cached, True
-    text = content_agent.fetch_narration(url)
+    text = content_agent.fetch_narration(url, language)
     cache.write_text(key, text)
     return text, False
 
 
 def _synthesize_and_store(
-    job: Job, url: str, voice: str, language: str, text: str, audio_id: str
+    job: Job,
+    url: str,
+    voice: str,
+    language: str,
+    parsed: narration.Narration,
+    audio_id: str,
 ) -> store.Episode:
     """Step B and everything after it: speak the text, encode it, store it.
 
@@ -179,7 +189,10 @@ def _synthesize_and_store(
     statements, and the progress bookkeeping that belongs to synthesis lives
     next to the synthesis rather than four indents deep inside a try block.
     """
-    chunks = audio.chunk_text(text)
+    # Per chapter, not over the whole text: a chunk that spanned a chapter
+    # boundary would put that boundary somewhere inside a measured duration,
+    # and its timestamp could then only be estimated.
+    chunks, chapter_chunks = narration.chunk_by_chapter(parsed)
     job.chunks_total = len(chunks)
     logger.info("Synthesizing %d chunk(s) with voice %s", len(chunks), voice)
 
@@ -208,6 +221,14 @@ def _synthesize_and_store(
     # concat_wav; that is the Phase 9 streaming-encode item, not this one.
     chunk_seconds = [encode.blob_seconds(blob) for blob in blobs]
     del blobs
+    # Exact, not estimated: a chapter starts on a chunk boundary, so its
+    # timestamp is the sum of the measured durations before it.
+    chapters = [
+        {"title": section.chapter, "start": sum(chunk_seconds[:index])}
+        for section, index in zip(
+            [s for s in parsed.sections if s.chapter], chapter_chunks
+        )
+    ]
     mp3 = encode.to_mp3(wav)
 
     # Audio first, then metadata: a record pointing at a file that does not
@@ -219,9 +240,9 @@ def _synthesize_and_store(
             key=audio_id,
             url=url,
             # From the job, not re-derived: run() computed all four before
-            # calling this, and one fact must not have two derivations —
-            # when Phase 3 has the model supply a real title, only run()
-            # would have learned it.
+            # calling this, and one fact must not have two derivations. The
+            # title in particular is the model's own when it supplied one and
+            # the URL slug otherwise, and only run() knows which.
             host=job.host,
             title=job.title,
             created=store.created_now(),
@@ -231,9 +252,10 @@ def _synthesize_and_store(
             words=job.words,
             duration=duration,
             size_bytes=len(mp3),
-            cost_eur=pricing.actual_total_eur(duration, len(text)),
+            cost_eur=pricing.actual_total_eur(duration, len(parsed.text)),
             peaks=encode.peaks(wav),
             chunk_seconds=chunk_seconds,
+            chapters=chapters,
         )
         store.save_meta(episode)
     except BaseException:
@@ -284,14 +306,21 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
             # shown afterwards as how long the episode took. A wait counted into
             # it would overstate both.
             job.started = time.monotonic()
-            job.title = _title_from_url(url)  # known before the fetch
+            job.title = _title_from_url(url)  # until the model supplies one
             job.host = _host(url)
 
-            text, from_cache = _narration(url, language)
+            raw, from_cache = _narration(url, language)
+            parsed = narration.parse(raw)
+            # The clean text, markers stripped: what is safe to speak, what the
+            # transcript shows, and what the character count is charged for —
+            # one string for all three, so they cannot describe different things.
+            text = parsed.text
             job.text = text
             job.text_from_cache = from_cache
             job.chars = len(text)
             job.words = len(text.split())
+            if parsed.title:  # the article's own title beats the URL slug
+                job.title = parsed.title
             # The only figure that exists before an Episode does. Everything
             # below replaces it with the measured one.
             job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
@@ -304,7 +333,7 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
                 episode = store.load_meta(audio_id)
             else:
                 episode = _synthesize_and_store(
-                    job, url, voice, language, text, audio_id
+                    job, url, voice, language, parsed, audio_id
                 )
             # One reconcile for both paths: the Episode is the source of truth
             # for what an episode cost and how many chunks it took.

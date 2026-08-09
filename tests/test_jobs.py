@@ -19,7 +19,7 @@ def stub_pipeline(monkeypatch):
     """Replace both Google calls and the encoder with local stand-ins."""
     calls = {"fetch": 0, "synth": 0}
 
-    def fake_fetch(url):
+    def fake_fetch(url, language="de"):
         calls["fetch"] += 1
         return "Erster Absatz.\n\nZweiter Absatz."
 
@@ -39,7 +39,118 @@ def stub_pipeline(monkeypatch):
     # WAV. Only the encoder is faked, and it echoes the voice so that
     # switching voices still produces different bytes.
     monkeypatch.setattr(jobs.encode, "to_mp3", lambda wav: b"mp3:" + wav[:64])
+    # Exposed so a test that wraps synthesize_all to inspect its arguments can
+    # still delegate to the working stand-in rather than reimplementing it.
+    calls["synth_impl"] = fake_synth
     return calls
+
+
+MARKED = """[[TITEL: Der echte Titel]]
+
+Kalter Einstieg.
+
+[[KAPITEL: Erstes Kapitel]]
+
+Erster Abschnitt.
+
+[[KAPITEL: Zweites Kapitel]]
+
+Zweiter Abschnitt."""
+
+
+def test_the_model_title_beats_the_url_slug(monkeypatch, stub_pipeline):
+    monkeypatch.setattr(
+        jobs.content_agent, "fetch_narration", lambda url, language="de": MARKED
+    )
+    job = jobs.create()
+    jobs.run(job, "https://example.com/an-article", "Iapetus")
+    assert job.title == "Der echte Titel"
+    assert store.load_meta(job.audio_id).title == "Der echte Titel"
+
+
+def test_without_a_title_marker_the_url_slug_is_still_used(monkeypatch, stub_pipeline):
+    monkeypatch.setattr(
+        jobs.content_agent, "fetch_narration", lambda url, language="de": "Nur Text."
+    )
+    job = jobs.create()
+    jobs.run(job, "https://example.com/an-article", "Iapetus")
+    assert job.title == "An Article"
+
+
+def test_the_markers_are_not_in_the_text_that_gets_synthesized(
+    monkeypatch, stub_pipeline
+):
+    spoken = {}
+
+    def capture(chunks, voice, language="de", on_progress=None, scope="", **kw):
+        spoken["chunks"] = chunks
+        return stub_pipeline["synth_impl"](chunks, voice, language, on_progress, scope)
+
+    monkeypatch.setattr(
+        jobs.content_agent, "fetch_narration", lambda url, language="de": MARKED
+    )
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", capture)
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    assert all("[[" not in chunk for chunk in spoken["chunks"])
+    assert "[[" not in (job.text or "")
+
+
+def test_chapters_get_timestamps_from_the_measured_chunk_durations(
+    monkeypatch, stub_pipeline
+):
+    monkeypatch.setattr(
+        jobs.content_agent, "fetch_narration", lambda url, language="de": MARKED
+    )
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    episode = store.load_meta(job.audio_id)
+    assert [c["title"] for c in episode.chapters] == [
+        "Erstes Kapitel",
+        "Zweites Kapitel",
+    ]
+    # Each start is the exact sum of the durations before its chunk.
+    starts = [c["start"] for c in episode.chapters]
+    assert starts == sorted(starts)
+    assert starts[0] > 0                       # the cold open comes first
+    assert starts[-1] < episode.duration
+    assert starts == [
+        sum(episode.chunk_seconds[:1]),
+        sum(episode.chunk_seconds[:2]),
+    ]
+
+
+def test_a_narration_without_markers_records_no_chapters(monkeypatch, stub_pipeline):
+    monkeypatch.setattr(
+        jobs.content_agent, "fetch_narration", lambda url, language="de": "Nur Text."
+    )
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus")
+    assert store.load_meta(job.audio_id).chapters == []
+
+
+def test_the_language_reaches_both_the_model_and_the_speech_call(
+    monkeypatch, stub_pipeline
+):
+    # The whole point of Task 1: one chosen language, no second path where the
+    # narration and the voice could end up disagreeing.
+    seen = {}
+    synth_impl = stub_pipeline["synth_impl"]
+
+    def fetch(url, language="de"):
+        seen["content"] = language
+        return "Text."
+
+    def synth(chunks, voice, language="de", **kw):
+        seen["speech"] = language
+        return synth_impl(chunks, voice, language, **kw)
+
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", fetch)
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", synth)
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Umbriel", "fr")
+    assert job.state == "done"
+    assert seen == {"content": "fr", "speech": "fr"}
 
 
 def test_a_new_job_starts_pending():
@@ -91,7 +202,7 @@ def test_a_fully_cached_run_makes_no_api_calls(stub_pipeline):
 
 
 def test_retrieval_failure_ends_in_error_state(monkeypatch):
-    def failing_fetch(url):
+    def failing_fetch(url, language="de"):
         raise errors.PipelineError(errors.RETRIEVAL_FAILED)
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", failing_fetch)
@@ -106,7 +217,7 @@ def test_an_unexpected_crash_still_produces_a_readable_error(monkeypatch):
     monkeypatch.setattr(
         jobs.content_agent,
         "fetch_narration",
-        lambda url: (_ for _ in ()).throw(ZeroDivisionError("boom")),
+        lambda url, language="de": (_ for _ in ()).throw(ZeroDivisionError("boom")),
     )
     job = jobs.create()
     jobs.run(job, "https://example.com/a", "Iapetus")
@@ -171,7 +282,7 @@ def test_a_queued_job_already_knows_its_own_article(monkeypatch, stub_pipeline):
     inside = threading.Event()
     release = threading.Event()
 
-    def gated_fetch(url):
+    def gated_fetch(url, language="de"):
         inside.set()
         release.wait(5)
         return "Ein Satz."
@@ -235,7 +346,7 @@ def test_each_failure_reports_a_kind_the_ui_can_branch_on(monkeypatch):
         errors.SYNTHESIS_FAILED: "synthesis",
     }
     for message, expected in cases.items():
-        def boom(url, _m=message):
+        def boom(url, language="de", _m=message):
             raise errors.PipelineError(_m)
 
         monkeypatch.setattr(jobs.content_agent, "fetch_narration", boom)
@@ -247,7 +358,7 @@ def test_each_failure_reports_a_kind_the_ui_can_branch_on(monkeypatch):
 
 
 def test_a_retrieval_failure_costs_nothing(monkeypatch):
-    def boom(url):
+    def boom(url, language="de"):
         raise errors.PipelineError(errors.RETRIEVAL_FAILED)
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", boom)
@@ -295,7 +406,7 @@ def test_host_is_extracted_from_the_url():
 
 def test_a_finished_job_writes_a_metadata_record(monkeypatch):
     wav = make_wav(1.0, value=0)
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [wav]
     )
@@ -325,7 +436,7 @@ def test_a_finished_job_writes_a_metadata_record(monkeypatch):
 
 
 def test_a_finished_job_stores_mp3_not_wav(monkeypatch):
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
@@ -341,7 +452,7 @@ def test_a_finished_job_stores_mp3_not_wav(monkeypatch):
 def test_scratch_chunks_are_cleared_once_the_episode_is_stored(monkeypatch):
     from backend import cache
 
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
@@ -361,7 +472,7 @@ def test_an_already_stored_episode_skips_synthesis_entirely(monkeypatch):
     def must_not_run(*args, **kwargs):
         raise AssertionError("synthesis ran for an episode already on disk")
 
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(jobs.tts_agent, "synthesize_all", must_not_run)
 
     key = store.audio_key("https://example.com/a", "Iapetus", "de")
@@ -384,7 +495,7 @@ def test_one_job_finishing_does_not_destroy_another_jobs_paid_for_scratch(monkey
     # chunks it already bought — the exact loss the chunk cache prevents.
     from backend import cache
 
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
@@ -403,7 +514,7 @@ def test_an_mp3_without_its_metadata_record_is_rebuilt(monkeypatch):
     # The instance can go down between the two writes. Short-circuiting on the
     # MP3 alone means the episode never gets a record and stays permanently
     # invisible to the library, while the job still reports success.
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
@@ -422,7 +533,7 @@ def test_an_mp3_without_its_metadata_record_is_rebuilt(monkeypatch):
 
 
 def test_a_failure_writing_metadata_leaves_no_orphan_mp3(monkeypatch):
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
@@ -448,7 +559,7 @@ def test_a_second_job_waits_instead_of_running_alongside_the_first(monkeypatch):
     inside_first = threading.Event()
     let_first_finish = threading.Event()
 
-    def gated_fetch(url):
+    def gated_fetch(url, language="de"):
         fetches.append(url)
         if url.endswith("first"):
             inside_first.set()
@@ -489,7 +600,7 @@ def test_the_clock_does_not_run_while_a_job_is_queued(monkeypatch, stub_pipeline
     inside = threading.Event()
     release = threading.Event()
 
-    def gated_fetch(url):
+    def gated_fetch(url, language="de"):
         inside.set()
         release.wait(5)
         return "Ein Satz."
@@ -511,14 +622,14 @@ def test_the_clock_does_not_run_while_a_job_is_queued(monkeypatch, stub_pipeline
 
 
 def test_a_failing_job_still_lets_the_next_one_through(monkeypatch, stub_pipeline):
-    def boom(url):
+    def boom(url, language="de"):
         raise errors.PipelineError(errors.RETRIEVAL_FAILED)
 
     monkeypatch.setattr(jobs.content_agent, "fetch_narration", boom)
     jobs.run(jobs.create(), "https://example.com/dead", "Iapetus")
 
     # A leaked lock would leave this hanging forever rather than failing fast.
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     later = jobs.create()
     run_in_thread(later, "https://example.com/a").join(5)
     assert later.state == "done"
@@ -528,11 +639,11 @@ def test_an_unexpected_crash_still_lets_the_next_one_through(monkeypatch, stub_p
     monkeypatch.setattr(
         jobs.content_agent,
         "fetch_narration",
-        lambda url: (_ for _ in ()).throw(ZeroDivisionError("boom")),
+        lambda url, language="de": (_ for _ in ()).throw(ZeroDivisionError("boom")),
     )
     jobs.run(jobs.create(), "https://example.com/crash", "Iapetus")
 
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     later = jobs.create()
     run_in_thread(later, "https://example.com/a").join(5)
     assert later.state == "done"
@@ -541,7 +652,7 @@ def test_an_unexpected_crash_still_lets_the_next_one_through(monkeypatch, stub_p
 def test_a_failed_encode_fails_the_job_without_storing_anything(monkeypatch):
     from backend import errors
 
-    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url: "Ein Satz.")
+    monkeypatch.setattr(jobs.content_agent, "fetch_narration", lambda url, language="de": "Ein Satz.")
     monkeypatch.setattr(
         jobs.tts_agent, "synthesize_all", lambda *a, **k: [make_wav(1.0, value=0)]
     )
