@@ -429,7 +429,10 @@ was run against the same URL on the same day: 8,752 characters — *shorter stil
 than the new one. So the marker instructions did not cost fidelity; something
 outside this repo did, either the model or the article. Recorded rather than
 chased: "fidelity over brevity, accept drift for v1" is the standing decision,
-and the drift is now visible rather than assumed.
+and the drift is now visible rather than assumed. Owner's call on 2026-08-09:
+accepted, no action — the instruction has always licensed dropping tables,
+lists, captions, navigation and boilerplate, and losing those is the intended
+behaviour rather than a fidelity failure.
 
 ### Chapter timestamps, measured
 
