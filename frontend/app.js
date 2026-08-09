@@ -36,8 +36,14 @@ function parseHash() {
   return SCREENS[screen] ? { screen, param: param || '' } : { screen: 'aufnehmen', param: '' };
 }
 
+/* A screen fetches when it is shown, not at page load: a library the user never
+   opens should cost nothing, and the episode behind #folge/<key> is one request
+   that a visitor to Aufnehmen has no use for. Filled in further down, once the
+   two screens that need it are defined. */
+const ON_SHOW = {};
+
 function route() {
-  const { screen } = parseHash();
+  const { screen, param } = parseHash();
   $$('[data-screen]').forEach((section) => {
     section.hidden = section.dataset.screen !== screen;
   });
@@ -50,6 +56,7 @@ function route() {
   document.title = screen === 'aufnehmen'
     ? 'URL zu Podcast'
     : `URL zu Podcast — ${SCREENS[screen].title}`;
+  if (ON_SHOW[screen]) ON_SHOW[screen](param);
 }
 
 window.addEventListener('hashchange', route);
@@ -1094,6 +1101,237 @@ function renderError(job) {
   return card;
 }
 
+/* ---------- the library (1f, empty 3d) ----------------------------------- */
+
+// How a language is named and coloured, in one table, so the library row and
+// the player's tag row cannot disagree. 1f draws German as accent-2 and English
+// as accent; French has no canvas, so it takes the neutral tag.
+const LANGUAGE_TAGS = {
+  de: { name: 'Deutsch', tag: 'tag-accent-2' },
+  en: { name: 'English', tag: 'tag-accent' },
+  fr: { name: 'Français', tag: 'tag-neutral' },
+};
+
+function languageTag(code) {
+  return LANGUAGE_TAGS[code] || { name: code || '', tag: 'tag-neutral' };
+}
+
+/* The fetched list, kept so a filter change and a playback tick re-render from
+   memory rather than asking the server again. */
+let library = [];
+let activeFilter = { kind: 'all', value: '' };
+// key -> the row element on screen, so a playback tick can touch one row
+// instead of rebuilding the list under the user's scroll position.
+let rows = new Map();
+
+function heard(key) {
+  return positionOf(key) > 0;
+}
+
+/* Alle · Ungehört · one per language present · one per voice present. Derived
+   from the list rather than from config.LANGUAGES: a filter for a language you
+   have never used narrows to nothing and is only in the way. */
+function filtersFor(episodes) {
+  const languages = [...new Set(episodes.map((e) => e.language).filter(Boolean))];
+  const voices = [...new Set(episodes.map((e) => e.voice).filter(Boolean))];
+  return [
+    { kind: 'all', value: '', label: 'Alle' },
+    { kind: 'unheard', value: '', label: 'Ungehört' },
+    ...languages.map((l) => ({ kind: 'language', value: l, label: languageTag(l).name })),
+    ...voices.map((v) => ({ kind: 'voice', value: v, label: v })),
+  ];
+}
+
+function matchesFilter(episode) {
+  if (activeFilter.kind === 'unheard') return !heard(episode.key);
+  if (activeFilter.kind === 'language') return episode.language === activeFilter.value;
+  if (activeFilter.kind === 'voice') return episode.voice === activeFilter.value;
+  return true;
+}
+
+/* The whole library, not the filtered view: the heading says what is stored,
+   and a count that shrank with the filter would read as episodes disappearing.
+   The canvas ends this line "in backend/cache" — episodes live in a bucket now,
+   and naming a path that is wrong is worse than naming none. */
+function summaryLine(episodes) {
+  if (!episodes.length) return '';
+  const seconds = episodes.reduce((sum, e) => sum + (e.duration || 0), 0);
+  const bytes = episodes.reduce((sum, e) => sum + (e.size_bytes || 0), 0);
+  const folgen = episodes.length === 1 ? '1 Folge' : `${count(episodes.length)} Folgen`;
+  return `${folgen} · ${hoursAndMinutes(seconds)} · ${megabytes(bytes)}`;
+}
+
+function renderFilters(episodes) {
+  const bar = $('#lib-filters');
+  bar.replaceChildren();
+  // Emptied rather than hidden: .row sets display:flex, which outranks the
+  // browser's [hidden] rule, and 3d shows no filter row at all.
+  if (!episodes.length) return;
+  for (const filter of filtersFor(episodes)) {
+    const active = filter.kind === activeFilter.kind && filter.value === activeFilter.value;
+    const tag = el('button', `tag ${active ? 'tag-outline' : 'tag-neutral'}`, filter.label);
+    tag.setAttribute('aria-pressed', String(active));
+    tag.addEventListener('click', () => {
+      activeFilter = { kind: filter.kind, value: filter.value };
+      renderLibrary();
+    });
+    bar.append(tag);
+  }
+}
+
+/* The played fraction of a row, from the remembered position — which is what
+   the library knows about an episode that is not the one playing. */
+function progressBar(fraction) {
+  const track = el('div', 'ep-progress');
+  const fill = el('i');
+  fill.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
+  track.append(fill);
+  return track;
+}
+
+function episodeRow(episode) {
+  const row = el('div', 'ep');
+  row.dataset.key = episode.key;
+
+  const play = el('button', 'btn btn-secondary', '▶');
+  play.setAttribute('aria-label', `„${episode.title}“ abspielen`);
+  play.addEventListener('click', (event) => {
+    event.stopPropagation();          // the row itself opens the player
+    if (nowPlaying.key === episode.key) togglePlay();
+    else startEpisode(episode);       // the list record has no text; a row needs none
+  });
+  row.append(play);
+
+  const main = el('div', 'ep-main');
+  main.append(el('div', 'ep-title', episode.title || episode.host || 'Ohne Titel'));
+  const meta = el('div', 'ep-meta',
+    [episode.host, shortDate(episode.created), episode.voice].filter(Boolean).join(' · '));
+  // Below 720px the duration column is dropped and app.css appends this to the
+  // meta line instead, so the figure survives the narrower layout.
+  meta.dataset.dur = clock(episode.duration);
+  main.append(meta);
+  row.append(main);
+
+  const language = languageTag(episode.language);
+  row.append(el('span', `tag ${language.tag}`, language.name));
+  row.append(el('span', 'ep-dur', clock(episode.duration)));
+
+  // The canvas shows no delete control, so it stays quiet: a ghost button, and
+  // a dialog before anything goes.
+  const remove = el('button', 'btn btn-ghost', '×');
+  remove.setAttribute('aria-label', `„${episode.title}“ löschen`);
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
+    askToDelete(episode);
+  });
+  row.append(remove);
+
+  row.addEventListener('click', () => { location.hash = `#folge/${episode.key}`; });
+  return row;
+}
+
+/* Only what moved. This runs on every playback notification — several times a
+   second — and rebuilding the list there would drop keyboard focus and fight
+   the user's scrolling. */
+function markPlayingRow() {
+  for (const [key, row] of rows) {
+    const playing = key === nowPlaying.key;
+    const button = row.querySelector('.btn');
+    row.classList.toggle('is-playing', playing);
+    button.classList.toggle('btn-primary', playing);
+    button.classList.toggle('btn-secondary', !playing);
+    button.textContent = playing && nowPlaying.playing ? '⏸' : '▶';
+
+    // A bar for the row being played, and for any row already part-heard.
+    const episode = library.find((e) => e.key === key);
+    const seconds = playing ? audio.currentTime : positionOf(key);
+    const total = (episode && episode.duration) || 0;
+    const wanted = playing || (seconds > 0 && total > 0);
+    let track = row.querySelector('.ep-progress');
+    if (!wanted) { if (track) track.remove(); continue; }
+    if (!track) {
+      track = progressBar(0);
+      row.querySelector('.ep-main').append(track);
+    }
+    track.querySelector('i').style.width =
+      `${Math.round(Math.min(1, total ? seconds / total : 0) * 100)}%`;
+  }
+}
+
+function renderLibrary() {
+  const list = $('#lib-list');
+  const empty = $('#lib-empty');
+  $('#lib-summary').textContent = summaryLine(library);
+  empty.hidden = library.length > 0;
+  renderFilters(library);
+  rows = new Map();
+  const shown = library.filter(matchesFilter);
+  list.replaceChildren();
+  if (!shown.length && library.length) {
+    // A filter that matches nothing, which is not the same as an empty library.
+    list.append(el('p', 'note', 'Keine Folge passt zu diesem Filter.'));
+    return;
+  }
+  for (const episode of shown) {
+    const row = episodeRow(episode);
+    rows.set(episode.key, row);
+    list.append(row);
+  }
+  markPlayingRow();
+}
+
+async function loadLibrary() {
+  const payload = await getJson('/episodes');
+  library = (payload && payload.episodes) || [];
+  // A filter for a language or voice that has just been deleted away would
+  // leave the list looking empty with no way to tell why.
+  if (!filtersFor(library).some(
+    (f) => f.kind === activeFilter.kind && f.value === activeFilter.value)) {
+    activeFilter = { kind: 'all', value: '' };
+  }
+  renderLibrary();
+}
+
+/* ---------- deleting an episode ------------------------------------------ */
+
+const removal = $('#remove');
+let pendingRemoval = null;
+
+function askToDelete(episode) {
+  pendingRemoval = episode;
+  $('#remove-title').textContent = `„${episode.title || 'Diese Folge'}“ löschen?`;
+  $('#remove-lede').textContent =
+    'Audio und Eintrag verschwinden aus der Bibliothek. Zurückholen lässt sich die '
+    + 'Folge nur, indem sie neu synthetisiert wird — und das kostet wieder '
+    + `${euro(episode.cost_eur || 0)}.`;
+  removal.hidden = false;
+  $('#remove-cancel').focus();
+}
+
+function closeRemoval() {
+  if (!removal.hidden) removal.hidden = true;
+  pendingRemoval = null;
+}
+
+async function confirmRemoval() {
+  const episode = pendingRemoval;
+  closeRemoval();
+  if (!episode) return;
+  // Whatever is playing must stop first: the file it is reading is about to go.
+  if (nowPlaying.key === episode.key) stopEpisode();
+  forgetPosition(episode.key);
+  await deleteJson(`/episodes/${episode.key}`);
+  await loadLibrary();
+  // A bookmarked player screen for it would now be drawing a deleted episode.
+  if (parseHash().param === episode.key) location.hash = '#bibliothek';
+}
+
+$('#remove-go').addEventListener('click', confirmRemoval);
+$('#remove-cancel').addEventListener('click', closeRemoval);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !removal.hidden) closeRemoval();
+});
+
 /* ---------- wire-up ------------------------------------------------------ */
 
 // Wrapped, not passed directly: start() now takes a url, and a click handler
@@ -1102,6 +1340,11 @@ $('#start').addEventListener('click', () => start());
 $('#url').addEventListener('keydown', (event) => {
   if (event.key === 'Enter') start();
 });
+
+ON_SHOW.bibliothek = loadLibrary;
+
+// Rows are marked in place, never rebuilt: this fires several times a second.
+onPlaybackChange(markPlayingRow);
 
 route();
 restoreJob();

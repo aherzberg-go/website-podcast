@@ -147,7 +147,7 @@
    everywhere is 4px taller than 3b's error buttons and keeps the floor without
    a second breakpoint. One rule for both, so raising it is one edit. */
 .job .row .btn,
-#approve .dialog-actions .btn { min-height: 44px; }
+.dialog-actions .btn { min-height: 44px; }
 
 /* On .job, not only on .job.is-error: the unknown-state card carries a hint
    paragraph too, and .card's flex gap already does the spacing. */
@@ -167,11 +167,11 @@
    .dialog-actions. Only the breakdown block and the two lines around it are
    this app's, so that is all there is here. */
 
-/* `hidden` alone does not hide this one. The browser's own [hidden] rule is
+/* `hidden` alone does not hide these. The browser's own [hidden] rule is
    display:none at the lowest possible specificity, and .dialog-backdrop sets
-   display:grid — so without this the dialog is on screen permanently, over
-   every screen, and the page looks frozen. */
-#approve[hidden] { display: none; }
+   display:grid — so without this a dialog is on screen permanently, over every
+   screen, and the page looks frozen. */
+.dialog-backdrop[hidden] { display: none; }
 
 .approve-lede { margin: 0 0 var(--space-4); font-size: 14px; line-height: 1.7; }
 
@@ -242,6 +242,21 @@
 .transcript p { margin: 0; font-size: 14px; line-height: 1.75; color: var(--color-neutral-800); }
 
 /* ---------- library ---------- */
+
+/* 1f puts the summary on the heading's baseline, not centred on it, and 3d's
+   lede is a step larger and darker than a .note. Neither shape existed in this
+   file — every other class the two screens use already did. */
+.lib-head { display: flex; align-items: baseline; gap: var(--space-3);
+            margin-bottom: var(--space-2); }
+.lib-head h1 { margin: 0; }
+.lib-filters { flex-wrap: wrap; margin: var(--space-4) 0 var(--space-6); }
+/* An empty library has no filters, and .row's display:flex outranks [hidden],
+   so the row would otherwise keep its margins as a gap above 3d's sentence. */
+.lib-filters:empty { display: none; }
+.lib-filters .tag { cursor: pointer; }
+.lib-lede { margin: 0 0 var(--space-6); font-size: 14px;
+            color: var(--color-neutral-700); max-width: 520px; }
+.lib-cta { min-height: 48px; padding-inline: 24px; margin-top: var(--space-6); }
 
 .ep-list { display: flex; flex-direction: column; gap: var(--space-3); }
 .ep {
@@ -379,7 +394,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .ep { padding: var(--space-3); gap: var(--space-3); border-radius: var(--radius-lg); }
   .ep-title { font-size: 14px; }
   .ep-meta  { font-size: 11px; }
-  .ep-dur   { display: none; }            /* duration folds into .ep-meta */
+  /* The right-hand duration column goes; the figure itself must not, so it is
+     appended to the meta line from the same value the column shows. */
+  .ep-dur   { display: none; }
+  .ep-meta[data-dur]::after { content: " · " attr(data-dur); }
 
   .q-item { padding: 12px 14px; }
 

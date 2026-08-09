@@ -78,13 +78,24 @@
         Wenn nicht, gibt es eine Fehlermeldung statt eines erfundenen Artikels.</p>
     </section>
 
-    <!-- ===== not built until later phases ===== -->
+    <!-- ===== Bibliothek (1f), empty state 3d ===== -->
     <section data-screen="bibliothek" hidden>
-      <h1>Bibliothek</h1>
-      <p class="note">Kommt in einer späteren Version. Fertige Folgen liegen bereits auf der
-        Platte — bis dahin über „Anhören“ nach dem Lauf.</p>
-      <div class="ghosts stack">
-        <div class="ghost"></div><div class="ghost"></div><div class="ghost"></div>
+      <div class="lib-head">
+        <h1>Bibliothek</h1>
+        <!-- "N Folgen · X h Y min · Z MB". No placeholder figures in the
+             markup: an empty library must never flash a made-up count. -->
+        <span class="note" id="lib-summary"></span>
+      </div>
+      <div class="row lib-filters" id="lib-filters"></div>
+      <div class="ep-list" id="lib-list"></div>
+      <!-- 3d: shown instead of the list when there is nothing at all. -->
+      <div id="lib-empty" hidden>
+        <p class="lib-lede">Noch keine Folgen. Was du synthetisierst, liegt danach hier —
+          und bleibt gespeichert.</p>
+        <div class="ghosts">
+          <div class="ghost"></div><div class="ghost"></div><div class="ghost"></div>
+        </div>
+        <a class="btn btn-primary lib-cta" href="#aufnehmen">Erste Folge aufnehmen</a>
       </div>
     </section>
 
@@ -151,6 +162,22 @@
       <div class="dialog-actions">
         <button class="btn btn-ghost" id="approve-cancel">Abbrechen</button>
         <button class="btn btn-primary" id="approve-go">Synthetisieren</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Deleting an episode. Built from the same design-system components as the
+       approval dialog above, and outside every section for the same reason. -->
+  <div class="dialog-backdrop" id="remove" hidden
+       role="dialog" aria-modal="true" aria-labelledby="remove-title">
+    <div class="dialog">
+      <h2 class="dialog-title" id="remove-title">Folge löschen?</h2>
+      <div class="dialog-body">
+        <p class="approve-lede" id="remove-lede"></p>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" id="remove-cancel">Abbrechen</button>
+        <button class="btn btn-primary" id="remove-go">Löschen</button>
       </div>
     </div>
   </div>
