@@ -1,4 +1,6 @@
-from backend import pricing
+import pytest
+
+from backend import config, pricing
 
 
 def test_calibrated_rate_gives_one_minute_for_a_minute_of_words():
@@ -33,12 +35,48 @@ def test_a_typical_episode_lands_in_a_plausible_band():
     assert 0.15 < total < 0.45
 
 
-def test_estimate_agrees_with_actual_when_the_guess_is_right():
+def test_an_estimate_is_the_measured_price_plus_the_margin():
+    # The two figures describe the same episode; the estimate is deliberately
+    # the higher of them, because a quoted price that turns out to have been
+    # too low is the one failure mode worth ruling out.
     words, chars = 2_043, 16_299
     seconds = pricing.estimate_seconds(words)
-    assert pricing.estimated_total_eur(words, chars) == pricing.actual_total_eur(
-        seconds, chars
+    assert pricing.estimated_total_eur(words, chars) == pytest.approx(
+        pricing.actual_total_eur(seconds, chars) * pricing.ESTIMATE_MARGIN
     )
+
+
+def test_an_estimate_is_never_below_what_the_same_length_would_be_billed():
+    words, chars = 2_043, 16_299
+    assert pricing.estimated_total_eur(words, chars) > pricing.actual_total_eur(
+        pricing.estimate_seconds(words), chars
+    )
+
+
+def test_the_quoted_synthesis_price_carries_the_margin_too():
+    # This is the figure the approval dialog puts in its title.
+    words, chars = 2_043, 16_299
+    assert pricing.synthesis_estimate_eur(words, chars) == pytest.approx(
+        pricing.synthesis_cost_eur(pricing.estimate_seconds(words), chars)
+        * pricing.ESTIMATE_MARGIN
+    )
+
+
+def test_the_ceiling_assumes_slower_speech_than_the_price_does():
+    # A safety limit has to be wrong in the safe direction. Assuming the
+    # estimate's rate would let a 38-minute episode through a 30-minute limit,
+    # and the container memory that limit protects is not negotiable.
+    assert pricing.longest_seconds(1_000) > pricing.estimate_seconds(1_000)
+
+
+def test_the_ceiling_covers_the_slowest_narration_measured():
+    # Real German episodes on 2026-08-09 came out at 106 and 130 words per
+    # minute. The refusal must not admit an episode longer than it allows even
+    # at the slower of those.
+    for measured_wpm in (106.0, 130.0):
+        words = int(config.MAX_EPISODE_SECONDS / 60 * pricing.SLOWEST_WORDS_PER_MINUTE)
+        real_seconds = words / measured_wpm * 60
+        assert real_seconds <= config.MAX_EPISODE_SECONDS, measured_wpm
 
 
 def test_long_articles_cost_more_than_short_ones():

@@ -181,8 +181,16 @@ dialog can be suppressed for small amounts, and then nothing else is watching.
 The value is set by container memory, which scales at roughly six times the
 assembled audio plus 75 MB. Raising it means raising `--memory` too: exceeding
 the container's memory is a silent kill, with no error and the money already
-spent. Note that the check goes through `pricing.estimate_seconds`, so the
-constant below governs how strict it really is.
+spent.
+
+**Two speaking rates, on purpose.** `pricing.WORDS_PER_MINUTE` (135, plus a flat
+`ESTIMATE_MARGIN` of 1.2) answers "what will this probably cost". The ceiling
+asks a different question — "what is the worst this could turn into" — and so
+refuses by `pricing.SLOWEST_WORDS_PER_MINUTE` (100), below the slowest narration
+yet measured. Sharing one rate meant a 30-minute limit admitting a 38-minute
+episode, because a safety limit built on an optimistic rate is not a limit. The
+frontend mirrors both constants (`WORDS_PER_MINUTE`, `CEILING_WORDS_PER_MINUTE`
+in `app.js`), so a change here is two edits, not one.
 
 ## Decisions with non-obvious reasoning
 

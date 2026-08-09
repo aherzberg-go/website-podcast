@@ -9,6 +9,23 @@ together so that a single correction fixes every euro figure the UI shows.
 # minute for this style prompt and these voices.
 WORDS_PER_MINUTE = 135.0
 
+# Every predicted price is multiplied by this. The rate above reads optimistic:
+# the two real German episodes on disk on 2026-08-09 were spoken at 106 and 130
+# words per minute, so the predicted audio — and with it the predicted price —
+# came out about 20% short of what was actually billed. Rather than re-derive a
+# rate from two samples, the prediction carries a flat margin.
+#
+# Estimates only. The figure recorded on a finished episode is computed from its
+# measured duration and must stay the honest number.
+ESTIMATE_MARGIN = 1.2
+
+# The rate the episode-length ceiling assumes: below the slowest narration yet
+# measured, on purpose. A ceiling is a safety limit and has to be wrong in the
+# safe direction — at the estimate's 135 wpm, a 30-minute limit was letting
+# through articles that really came to 38 minutes of audio, and the container
+# memory the limit exists to protect is not negotiable.
+SLOWEST_WORDS_PER_MINUTE = 100.0
+
 # Google bills Gemini audio at 25 tokens per second. That figure is documented
 # for Live Translate rather than for gemini-2.5-flash-tts specifically, but it
 # reproduces this project's independent "~$0.90 per hour" measurement to within
@@ -45,6 +62,15 @@ def estimate_seconds(words: int) -> float:
     return words / WORDS_PER_MINUTE * 60.0
 
 
+def longest_seconds(words: int) -> float:
+    """The most audio `words` could plausibly become.
+
+    For the length ceiling, never for a price. The two ask different questions:
+    what will this probably cost, versus what is the worst this could turn into.
+    """
+    return words / SLOWEST_WORDS_PER_MINUTE * 60.0
+
+
 def _tokens(chars: float) -> float:
     return chars / CHARS_PER_TOKEN
 
@@ -64,11 +90,21 @@ def narration_cost_eur(narration_chars: int) -> float:
     return (text_in + text_out) * USD_TO_EUR
 
 
+def synthesis_estimate_eur(words: int, chars: int) -> float:
+    """What synthesis will cost — the figure the approval dialog approves.
+
+    The margin lives here rather than at the call site so that a second caller
+    cannot quote a price without it.
+    """
+    return synthesis_cost_eur(estimate_seconds(words), chars) * ESTIMATE_MARGIN
+
+
 def estimated_total_eur(words: int, chars: int) -> float:
     """What an episode will cost. Known as soon as the narration exists."""
-    return narration_cost_eur(chars) + synthesis_cost_eur(
+    predicted = narration_cost_eur(chars) + synthesis_cost_eur(
         estimate_seconds(words), chars
     )
+    return predicted * ESTIMATE_MARGIN
 
 
 def actual_total_eur(seconds: float, chars: int) -> float:

@@ -454,12 +454,16 @@ def run(
 
         # Refused, not offered for approval: a click could only ever end in an
         # error card. The article costs the text step and nothing more.
-        seconds = pricing.estimate_seconds(job.words)
-        if seconds > config.MAX_EPISODE_SECONDS:
+        #
+        # longest_seconds, not estimate_seconds: what is being protected is
+        # container memory, so the question is the worst this could turn into,
+        # not what it will probably be.
+        worst_case = pricing.longest_seconds(job.words)
+        if worst_case > config.MAX_EPISODE_SECONDS:
             logger.warning(
-                "Refusing %d words (~%.0f min), ceiling is %.0f min",
+                "Refusing %d words (up to ~%.0f min), ceiling is %.0f min",
                 job.words,
-                seconds / 60,
+                worst_case / 60,
                 config.MAX_EPISODE_SECONDS / 60,
             )
             raise errors.PipelineError(errors.TOO_LONG)
@@ -467,9 +471,7 @@ def run(
         # The only figure that exists before an Episode does. Everything
         # below replaces it with the measured one.
         job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
-        job.synthesis_eur = pricing.synthesis_cost_eur(
-            pricing.estimate_seconds(job.words), job.chars
-        )
+        job.synthesis_eur = pricing.synthesis_estimate_eur(job.words, job.chars)
 
         audio_id = store.audio_key(url, voice, language)
         # is_complete, not has_audio: a stored episode is both halves, and

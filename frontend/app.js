@@ -94,10 +94,10 @@ const euro = (n) => EUR.format(n);
 const COUNT = new Intl.NumberFormat('de-DE');
 const count = (n) => COUNT.format(n);
 
-// pricing.WORDS_PER_MINUTE — the same constant the backend estimates with, kept
-// here for the one sentence in the dialog that has to name a length. Same
-// arrangement as CONCURRENCY below.
-const WORDS_PER_MINUTE = 135;
+// pricing.WORDS_PER_MINUTE with pricing.ESTIMATE_MARGIN folded in — 135 / 1.2.
+// The dialog states a length and a price in the same breath, and they have to
+// describe the same episode. Kept here rather than fetched, like CONCURRENCY.
+const WORDS_PER_MINUTE = 112.5;
 
 /* A span rather than a single number, because it is an estimate and a single
    number reads as a promise. */
@@ -421,6 +421,11 @@ async function renderArticle(job) {
 const CONCURRENCY = 4;   // config.TTS_CONCURRENCY — four chunks at a time
 // config.MAX_EPISODE_SECONDS, for the one card that has to name the limit.
 const MAX_EPISODE_MINUTES = 30;
+// pricing.SLOWEST_WORDS_PER_MINUTE — the rate the ceiling refuses by, which is
+// deliberately slower than the one the estimate quotes. The refusal card has to
+// use this one or it contradicts itself, announcing "26 Minuten" for an article
+// turned away by a 30-minute limit.
+const CEILING_WORDS_PER_MINUTE = 100;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -753,10 +758,12 @@ function renderError(job) {
   if (kind === 'retrieval') {
     meta = `nach ${duration(job.elapsed)} abgebrochen · keine Kosten`;
   } else if (kind === 'too_long') {
-    // The numbers are what makes the refusal act on: how long this one was,
-    // and how long is allowed.
-    meta = `geschätzt ${estimatedMinutes(job.words)} · Grenze `
-         + `${MAX_EPISODE_MINUTES} Minuten`;
+    // The numbers are what makes the refusal act on: how long this one could
+    // run to, and how long is allowed.
+    // Rounded up, not to nearest: an article refused by a hair would otherwise
+    // read "bis zu 30 Minuten · Grenze 30 Minuten" and look wrongly refused.
+    meta = `bis zu ${Math.ceil(job.words / CEILING_WORDS_PER_MINUTE)} Minuten · `
+         + `Grenze ${MAX_EPISODE_MINUTES} Minuten`;
   } else if (resuming) {
     // Scaled: job.cost_eur is the estimate for the whole episode, and only the
     // chunks that finished were actually paid for.

@@ -573,18 +573,39 @@ German episodes on disk:
 | Erkundung von Generativer KI | 975 | 9.2 min | 106.5 |
 | Circuit Breaker | 1,181 | 9.1 min | 130.1 |
 
-Two consequences, both of which one constant would fix:
+Two consequences, both since fixed — see the section below:
 
-- **The approval dialog reads low** — it quoted 0,10 € for an episode whose
-  speech cost 0,12 €, about 21% under. Never over, which is the safer direction,
-  but the figure is a floor rather than an estimate.
-- **The ceiling refuses by word count, not by minutes.** 1,800 seconds at
+- **The approval dialog read low** — it quoted 0,10 € for an episode whose
+  speech cost 0,12 €, about 21% under.
+- **The ceiling refused by word count, not by minutes.** 1,800 seconds at
   135 wpm is 4,050 words; at the measured 106 wpm those 4,050 words are
   **38 minutes** of audio, not 30. The memory model then gives ~735 MB rather
   than ~593 MB — still inside the deployed 1 GiB, but the plan's "still fits if
-  the model is 50% optimistic" margin does not survive that. Correcting
-  `WORDS_PER_MINUTE` would tighten both at once. Improving the cost model was
-  explicitly deferred by the owner, so this is recorded rather than changed.
+  the model is 50% optimistic" margin does not survive that.
+
+### Two speaking rates, because the two questions are different (owner's call)
+
+The fix was not one constant but two, because the price and the ceiling were
+never asking the same thing.
+
+- **Price: a flat `ESTIMATE_MARGIN = 1.2` on every prediction.** Deliberately a
+  fudge factor rather than a recalibration — two samples are not a calibration,
+  and the owner's instruction was "it's just an estimate after all". It applies
+  only to predictions; `actual_total_eur`, which is computed from the measured
+  duration and recorded on the episode, stays the honest number. Re-quoting the
+  approved run: **0,115 € against the 0,122 € actually billed**, where before it
+  said 0,096 €.
+- **Ceiling: `SLOWEST_WORDS_PER_MINUTE = 100`**, below the slowest narration yet
+  measured, used by `pricing.longest_seconds` and by nothing else. A safety limit
+  has to be wrong in the safe direction. The refusal now lands at **3,000
+  words**, which is 28.3 minutes even at the slowest measured rate and 22 at the
+  fastest — so the worst case is back to ~593 MB of the deployed 1 GiB, with the
+  50%-optimistic margin intact.
+
+Sharing one rate between the two was the actual defect: an estimate wants to be
+central, a limit wants to be pessimistic, and a limit built on an optimistic
+estimate is not a limit. `app.js` mirrors both constants, so a future change to
+either is two edits.
 
 ### Decisions worth keeping
 
