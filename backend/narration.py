@@ -84,3 +84,22 @@ def parse(raw: str) -> Narration:
         title=title,
         sections=sections,
     )
+
+
+def chunk_by_chapter(
+    result: Narration, max_bytes: int = config.MAX_CHUNK_BYTES
+) -> tuple[list[str], list[int]]:
+    """Chunk the narration, and report where each chapter begins.
+
+    Returns the chunks, and for each chapter the INDEX of the chunk it starts
+    at. Sections are chunked separately so that no chunk ever spans a chapter
+    boundary — which is what makes a chapter's timestamp the exact sum of the
+    measured durations of the chunks before it, rather than an estimate.
+    """
+    chunks: list[str] = []
+    starts: list[int] = []
+    for section in result.sections:
+        if section.chapter:
+            starts.append(len(chunks))
+        chunks.extend(audio.chunk_text(section.text, max_bytes))
+    return chunks, starts

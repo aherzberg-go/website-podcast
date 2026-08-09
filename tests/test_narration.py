@@ -116,3 +116,69 @@ def test_empty_input_is_empty_output():
     assert result.text == ""
     assert result.title == ""
     assert result.sections == []
+
+
+def test_a_narration_without_chapters_chunks_exactly_as_before():
+    text = "Ein Absatz.\n\nEin zweiter Absatz."
+    result = narration.parse(text)
+    chunks, starts = narration.chunk_by_chapter(result)
+    assert chunks == audio.chunk_text(text)
+    assert starts == []
+
+
+def test_no_chunk_spans_two_chapters():
+    result = narration.parse(
+        "Kalt.\n\n[[KAPITEL: Eins]]\n\nA.\n\n[[KAPITEL: Zwei]]\n\nB."
+    )
+    chunks, _ = narration.chunk_by_chapter(result)
+    # Every chapter's text is short, so each section is one chunk and no chunk
+    # may contain text from two of them.
+    assert chunks == ["Kalt.", "A.", "B."]
+
+
+def test_each_chapter_reports_the_chunk_it_begins_at():
+    result = narration.parse(
+        "Kalt.\n\n[[KAPITEL: Eins]]\n\nA.\n\n[[KAPITEL: Zwei]]\n\nB."
+    )
+    _, starts = narration.chunk_by_chapter(result)
+    assert starts == [1, 2]
+
+
+def test_a_chapter_longer_than_one_chunk_still_starts_on_a_boundary():
+    long_body = "\n\n".join(["Satz " * 40] * 6)   # several chunks' worth
+    result = narration.parse(
+        f"Kalt.\n\n[[KAPITEL: Lang]]\n\n{long_body}\n\n[[KAPITEL: Kurz]]\n\nEnde."
+    )
+    chunks, starts = narration.chunk_by_chapter(result, max_bytes=300)
+    assert len(chunks) > 3
+    assert starts[0] == 1                       # right after the cold open
+    assert starts[1] == len(chunks) - 1         # the last chunk is the last chapter
+    assert len(set(starts)) == len(starts)      # no two chapters share a chunk
+
+
+def test_a_chapter_first_narration_starts_at_chunk_zero():
+    result = narration.parse("[[KAPITEL: Sofort]]\n\nText.")
+    _, starts = narration.chunk_by_chapter(result)
+    assert starts == [0]
+
+
+def test_the_chunks_reassemble_into_the_spoken_text():
+    result = narration.parse(
+        "Kalt.\n\n[[KAPITEL: Eins]]\n\nA.\n\n[[KAPITEL: Zwei]]\n\nB."
+    )
+    chunks, _ = narration.chunk_by_chapter(result)
+    assert "\n\n".join(chunks) == result.text
+
+
+def test_every_chunk_respects_the_byte_limit():
+    long_body = "\n\n".join(["Satz " * 40] * 6)
+    result = narration.parse(f"[[KAPITEL: Lang]]\n\n{long_body}")
+    chunks, _ = narration.chunk_by_chapter(result, max_bytes=300)
+    assert all(len(c.encode("utf-8")) <= 300 for c in chunks)
+
+
+def test_timestamps_are_exact_prefix_sums_of_chunk_durations():
+    result = narration.parse("Kalt.\n\n[[KAPITEL: Eins]]\n\nA.\n\n[[KAPITEL: Zwei]]\n\nB.")
+    chunks, starts = narration.chunk_by_chapter(result)
+    seconds = [1.5, 2.25, 3.0][: len(chunks)]
+    assert [sum(seconds[:i]) for i in starts] == [1.5, 3.75]
