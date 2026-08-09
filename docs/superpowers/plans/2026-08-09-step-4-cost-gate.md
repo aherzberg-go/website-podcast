@@ -31,6 +31,39 @@ Read before starting: `CLAUDE.md` (architecture, constraints, and the owner's co
 
 ---
 
+## Decisions this plan bakes in
+
+Every value here is decided, so the plan is executable as written. They are listed
+because they are the owner's to change, and because two of them are load-bearing —
+turning those knobs moves something else.
+
+- **Episode ceiling: 30 minutes** (`config.MAX_EPISODE_SECONDS = 1800`).
+  **Load-bearing.** Set by container memory, not preference: memory scales at
+  roughly six times the assembled audio plus 75 MB, so 30 minutes needs ~593 MB of
+  the deployed 1 GiB and still fits if that model is 50% optimistic. Past about 35
+  minutes it does not, and the deploy needs `--memory=2Gi` to match. Exceeding
+  container memory is a silent kill — no error, money already spent.
+
+- **Suppression threshold: 0.25 €**, the amount below which the dialog stops
+  asking. Pure preference, stored in the browser, change freely. Note it interacts
+  with the ceiling: a 30-minute episode is ~0.40 € of synthesis, so the largest
+  article the app will accept still asks.
+
+- **Approval timeout: 30 minutes** (`config.CONFIRM_TIMEOUT_SECONDS = 1800`),
+  after which an unanswered job is treated as cancelled. Only reachable locally —
+  the deployed container stops well before that once the browser stops polling.
+
+- **What the dialog approves: synthesis only, not the whole episode.** By the time
+  it appears the text has been fetched and cached, so confirming spends nothing
+  further on text and cancelling cannot refund it. This is why declining and
+  re-submitting the same URL costs nothing extra.
+
+- **The pause happens server-side whenever `confirm` is true**, and the browser
+  decides whether to show the dialog. The amount is only known after the fetch, so
+  the browser cannot decide in advance whether it wants to be asked.
+
+---
+
 ## Global Constraints
 
 - **No new dependencies.** Everything is stdlib plus what is already installed.
