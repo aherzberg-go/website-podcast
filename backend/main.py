@@ -40,6 +40,13 @@ class ProcessRequest(BaseModel):
     url: str
     voice: str = config.DEFAULT_VOICE
     language: str = config.DEFAULT_LANGUAGE
+    # Pause after the fetch and wait for POST /confirm before buying any speech.
+    # On by default: the safe answer is the one you get by saying nothing.
+    confirm: bool = True
+
+
+class ConfirmRequest(BaseModel):
+    proceed: bool
 
 
 @app.post("/process")
@@ -61,8 +68,21 @@ def process(request: ProcessRequest) -> dict:
         raise HTTPException(
             status_code=400, detail="URL must start with http:// or https://"
         )
-    job = jobs.start(url, request.voice, request.language)
+    job = jobs.start(url, request.voice, request.language, request.confirm)
     return {"job_id": job.id}
+
+
+@app.post("/confirm/{job_id}")
+def confirm(job_id: str, request: ConfirmRequest) -> dict:
+    """Answer a job parked for approval. Nothing has been bought until this."""
+    if jobs.get(job_id) is None:
+        raise HTTPException(status_code=404, detail="Unknown job")
+    if not jobs.confirm(job_id, request.proceed):
+        # Known job, but past the point where an answer means anything.
+        raise HTTPException(
+            status_code=409, detail="This job is not waiting for approval"
+        )
+    return {"ok": True}
 
 
 @app.get("/status/{job_id}")

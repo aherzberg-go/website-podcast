@@ -14,10 +14,11 @@ def no_background_work(monkeypatch):
     """Create the job record without running the real pipeline."""
     started = {}
 
-    def fake_start(url, voice, language=None):
+    def fake_start(url, voice, language=None, confirm=True):
         started["url"] = url
         started["voice"] = voice
         started["language"] = language
+        started["confirm"] = confirm
         return jobs.create()
 
     monkeypatch.setattr(main.jobs, "start", fake_start)
@@ -31,6 +32,46 @@ def test_process_returns_a_job_id(client, no_background_work):
     assert response.status_code == 200
     assert response.json()["job_id"]
     assert no_background_work["voice"] == "Umbriel"
+
+
+def test_confirm_rejects_an_unknown_job(client):
+    assert client.post("/confirm/nope", json={"proceed": True}).status_code == 404
+
+
+def test_confirm_rejects_a_job_that_is_not_waiting(client, no_background_work):
+    # A fresh job is `pending`, not `awaiting`. Answering it would be answering
+    # a question nobody asked.
+    job_id = client.post("/process", json={"url": "https://example.com/a"}).json()[
+        "job_id"
+    ]
+    assert client.post(f"/confirm/{job_id}", json={"proceed": True}).status_code == 409
+
+
+def test_confirm_answers_a_job_that_is_waiting(client, no_background_work):
+    job_id = client.post("/process", json={"url": "https://example.com/a"}).json()[
+        "job_id"
+    ]
+    jobs.get(job_id).state = "awaiting"
+    response = client.post(f"/confirm/{job_id}", json={"proceed": False})
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert jobs.get(job_id).state == "cancelled"
+
+
+def test_process_accepts_the_confirm_flag(client, no_background_work):
+    response = client.post(
+        "/process",
+        json={"url": "https://example.com/a", "voice": "Iapetus", "confirm": False},
+    )
+    assert response.status_code == 200
+    assert no_background_work["confirm"] is False
+
+
+def test_process_asks_for_confirmation_unless_told_otherwise(
+    client, no_background_work
+):
+    client.post("/process", json={"url": "https://example.com/a"})
+    assert no_background_work["confirm"] is True
 
 
 def test_voice_defaults_to_iapetus(client, no_background_work):

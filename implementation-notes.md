@@ -39,6 +39,19 @@ would have produced a wildly inflated "noch ca. …". Added `jobs._off_the_clock
 which stops the clock for the duration of any wait; `elapsed` is now work only,
 during the wait as well as after it.
 
+**S4-3 — `synthesis_eur <= cost_eur` does not hold for a finished job.** The
+plan's assertion compares an estimate against a measurement: `cost_eur` is
+replaced by the Episode's *measured* cost once the audio exists, and can be lower
+than the estimate the dialog showed. The comparison is only meaningful at the
+moment it is acted on, so the test now asks while the job is still waiting, where
+`0 < synthesis_eur < cost_eur` is exactly the claim the dialog makes.
+
+**S4-4 — Every existing test that called `jobs.run` directly had to opt out of
+the pause.** With `confirm` defaulting to true, 41 tests that predate the dialog
+would have parked for the half-hour timeout. They now pass `confirm=False`
+explicitly, and `run_in_thread` defaults it off, so only the approval tests turn
+it on.
+
 **S4-2 — Two existing tests gated on the fetch, not the synthesis.**
 `test_a_second_job_waits_instead_of_running_alongside_the_first` and
 `test_the_clock_does_not_run_while_a_job_is_queued` both blocked the *first*

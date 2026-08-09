@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.parse
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from backend import (
     audio,
@@ -34,9 +34,11 @@ logger = logging.getLogger(__name__)
 STAGES = {
     "queued": "Waiting for the current article…",
     "fetching": "Fetching article…",
+    "awaiting": "Waiting for your go-ahead…",
     "synthesizing": "Synthesizing, chunk {done} of {total}…",
     "encoding": "Encoding audio…",
     "done": "Done",
+    "cancelled": "Cancelled",
 }
 
 _FETCH_SHARE = 0.1  # fraction of the progress bar spent on Step A
@@ -55,7 +57,8 @@ _ERROR_KINDS = {
 @dataclass
 class Job:
     id: str
-    state: str = "pending"  # pending | running | done | error
+    # pending | running | awaiting | done | error | cancelled
+    state: str = "pending"
     stage: str = ""
     progress: float = 0.0
     text: str | None = None
@@ -80,12 +83,19 @@ class Job:
     chunks_total: int = 0
     text_from_cache: bool = False
     cost_eur: float = 0.0
-    error_kind: str = ""  # retrieval | auth | synthesis
+    # What a click on "Synthetisieren" would actually spend, as opposed to
+    # cost_eur, which is the whole episode including the text step already paid
+    # for. The dialog approves this figure and only this figure.
+    synthesis_eur: float = 0.0
+    error_kind: str = ""  # retrieval | auth | synthesis | too_long
     started: float = 0.0  # time.monotonic() at the start of run()
     finished: float = 0.0
-    # Set while the job is waiting rather than working — at the synthesis gate.
-    # See _off_the_clock.
+    # Set while the job is waiting rather than working — at the synthesis gate,
+    # or for a human to approve the spend. See _off_the_clock.
     waiting_since: float = 0.0
+    # Machinery, not state: set to release a job parked for approval. Never in
+    # the snapshot.
+    approved: threading.Event = field(default_factory=threading.Event)
 
 
 _jobs: dict[str, Job] = {}
@@ -176,6 +186,7 @@ def snapshot(job: Job) -> dict:
         "chunks_total": job.chunks_total,
         "text_from_cache": job.text_from_cache,
         "cost_eur": job.cost_eur,
+        "synthesis_eur": job.synthesis_eur,
         "elapsed": round(elapsed, 1),
     }
     if job.audio_id is not None:
@@ -341,12 +352,69 @@ def _fail(job: Job, message: str) -> None:
     job.finished = time.monotonic()
 
 
-def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> None:
+def _cancel(job: Job) -> None:
+    """Not an error: nothing went wrong, the spend was simply not approved."""
+    job.state = "cancelled"
+    job.stage = STAGES["cancelled"]
+    job.finished = time.monotonic()
+
+
+def confirm(job_id: str, proceed: bool) -> bool:
+    """Answer a job that is waiting. False if there is nothing to answer.
+
+    The state is settled here rather than in the waiting thread, because a
+    declined job has to look declined the moment the click lands — the browser
+    polls once a second and would otherwise show a job still asking a question
+    it has already been given an answer to.
+    """
+    job = get(job_id)
+    if job is None or job.state != "awaiting":
+        return False
+    if not proceed:
+        _cancel(job)
+    job.approved.set()
+    return True
+
+
+def _approved(job: Job) -> bool:
+    """Park until someone answers. False means: stop, do not spend anything.
+
+    Nothing has been bought at this point beyond the text, which is already in
+    the cache — so waiting here is free, and declining wastes nothing that a
+    click could have saved.
+    """
+    job.state = "awaiting"
+    job.stage = STAGES["awaiting"]
+    with _off_the_clock(job):
+        answered = job.approved.wait(timeout=config.CONFIRM_TIMEOUT_SECONDS)
+    if not answered:  # nobody ever answered
+        logger.info("Job %s was never approved — treating it as cancelled", job.id)
+        _cancel(job)
+        return False
+    if job.state == "cancelled":  # answered, and the answer was no
+        return False
+    job.state = "running"
+    return True
+
+
+def run(
+    job: Job,
+    url: str,
+    voice: str,
+    language: str = config.DEFAULT_LANGUAGE,
+    confirm: bool = True,
+) -> None:
     """The whole pipeline. Never raises — failures land in job.error.
 
     A job that arrives while another is synthesizing waits at the gate. It
     reports itself as running the whole time, queued stage included: a job that
     looked stopped would invite a second click.
+
+    With `confirm`, the job stops after the fetch and waits for someone to
+    approve the speech spend. It always stops when asked to, because the amount
+    is only known once the narration exists — so the browser cannot decide in
+    advance whether it wants to be asked, and instead either shows the dialog or
+    answers straight away. One behaviour here, the preference lives there.
     """
     # Before anything else: a job that fails at the very first step must already
     # know which article to offer a retry for.
@@ -379,6 +447,9 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         # The only figure that exists before an Episode does. Everything
         # below replaces it with the measured one.
         job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
+        job.synthesis_eur = pricing.synthesis_cost_eur(
+            pricing.estimate_seconds(job.words), job.chars
+        )
 
         audio_id = store.audio_key(url, voice, language)
         # is_complete, not has_audio: a stored episode is both halves, and
@@ -387,6 +458,11 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         if store.is_complete(audio_id):
             episode = store.load_meta(audio_id)
         else:
+            # Nothing to approve when the audio already exists — a click would
+            # spend nothing, and asking anyway would train the habit of clicking
+            # through without reading. Hence inside this branch, not above it.
+            if confirm and not _approved(job):
+                return
             job.stage = STAGES["queued"]
             with _off_the_clock(job):
                 _pipeline.acquire()
@@ -417,9 +493,14 @@ def run(job: Job, url: str, voice: str, language: str = config.DEFAULT_LANGUAGE)
         _fail(job, errors.SYNTHESIS_FAILED)
 
 
-def start(url: str, voice: str, language: str = config.DEFAULT_LANGUAGE) -> Job:
+def start(
+    url: str,
+    voice: str,
+    language: str = config.DEFAULT_LANGUAGE,
+    confirm: bool = True,
+) -> Job:
     job = create()
     threading.Thread(
-        target=run, args=(job, url, voice, language), daemon=True
+        target=run, args=(job, url, voice, language, confirm), daemon=True
     ).start()
     return job

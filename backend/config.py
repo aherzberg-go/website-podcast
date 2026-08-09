@@ -88,6 +88,11 @@ MAX_CHUNK_BYTES = 3_800
 # Billing is by text volume, not by wall-clock time, so concurrency is free.
 TTS_CONCURRENCY = 4
 
+# How long a job waits for a human to approve the spend before giving up. The
+# deployed container stops well before this once the browser stops polling; the
+# timeout exists so a local run does not accumulate parked threads.
+CONFIRM_TIMEOUT_SECONDS = 1800
+
 # Regenerable scratch only: narration text and per-chunk audio. Everything
 # under here may be deleted at any time to reclaim space, and on Cloud Run it
 # vanishes with the instance.
