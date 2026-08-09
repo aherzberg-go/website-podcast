@@ -704,7 +704,7 @@ function renderDone(job) {
 // data rather than as branches in the renderer: `blamesUrl` marks the field
 // red, `clearsUrl` empties it, `copy` adds the clipboard button. See 3b.
 //
-// The first three kinds come from backend/errors.py via jobs._ERROR_KINDS.
+// All but the last two kinds come from backend/errors.py via jobs._ERROR_KINDS.
 // `offline` is the frontend's own: the server never answered, so it never
 // named a kind.
 const ERRORS = {
@@ -717,6 +717,16 @@ const ERRORS = {
     clearsUrl: true,
   },
   auth: { tag: 'Anmeldung abgelaufen', hint: '', copy: true, dismiss: '' },
+  // Deliberately no `copy`: there is no command to copy. A missing IAM role or
+  // a disabled API is a configuration problem, so retrying changes nothing
+  // until someone has fixed it on the server.
+  permission: {
+    tag: 'Keine Berechtigung',
+    hint: 'Dem Server fehlt eine Berechtigung für diese Google-API. Das ist eine '
+        + 'Einstellung am Dienst, kein vorübergehender Fehler — ein neuer '
+        + 'Versuch ändert daran nichts.',
+    dismiss: 'Verwerfen',
+  },
   // No retry button: the same article is the same length, so it would fail
   // identically. The only way on is a different one.
   too_long: {

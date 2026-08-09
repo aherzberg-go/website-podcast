@@ -71,8 +71,14 @@ def synthesize_chunk(
         },
         timeout=_REQUEST_TIMEOUT,
     )
-    if response.status_code in (401, 403):
+    if response.status_code == 401:
         raise errors.PipelineError(errors.AUTH_EXPIRED)
+    if response.status_code == 403:
+        # Locally a 403 is usually a stale ADC session and the command helps.
+        # Deployed it cannot be, so say what it actually is.
+        raise errors.PipelineError(
+            errors.NOT_PERMITTED if config.ON_CLOUD_RUN else errors.AUTH_EXPIRED
+        )
     if response.status_code in _RETRY_STATUSES:
         raise errors.TransientError(f"HTTP {response.status_code}")
     response.raise_for_status()

@@ -8,6 +8,11 @@ change; with no environment set at all, the app still runs.
 import os
 from pathlib import Path
 
+# Cloud Run always sets K_SERVICE. Its absence is what marks a local run, and it
+# is used rather than a flag of our own because a flag can be set wrongly and
+# this cannot.
+ON_CLOUD_RUN = bool(os.environ.get("K_SERVICE"))
+
 PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "go-de-internal-aherzberg")
 LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
 

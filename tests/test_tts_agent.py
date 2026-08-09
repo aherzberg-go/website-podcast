@@ -189,6 +189,38 @@ def test_synthesize_chunk_turns_401_into_the_auth_message(monkeypatch):
     assert str(excinfo.value) == errors.AUTH_EXPIRED
 
 
+def test_a_403_is_reported_as_a_permission_problem_not_an_expired_login(monkeypatch):
+    monkeypatch.setattr(config, "ON_CLOUD_RUN", True)
+    monkeypatch.setattr(
+        tts_agent.requests, "post", lambda *a, **k: fake_http_response(403)
+    )
+    with pytest.raises(errors.PipelineError) as caught:
+        tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
+    assert str(caught.value) == errors.NOT_PERMITTED
+    assert "gcloud auth" not in str(caught.value)
+
+
+def test_a_401_is_still_an_expired_login(monkeypatch):
+    monkeypatch.setattr(config, "ON_CLOUD_RUN", True)
+    monkeypatch.setattr(
+        tts_agent.requests, "post", lambda *a, **k: fake_http_response(401)
+    )
+    with pytest.raises(errors.PipelineError) as caught:
+        tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
+    assert str(caught.value) == errors.AUTH_EXPIRED
+
+
+def test_locally_a_403_still_suggests_the_login_command(monkeypatch):
+    # On a laptop a 403 usually IS a stale ADC session, and the command helps.
+    monkeypatch.setattr(config, "ON_CLOUD_RUN", False)
+    monkeypatch.setattr(
+        tts_agent.requests, "post", lambda *a, **k: fake_http_response(403)
+    )
+    with pytest.raises(errors.PipelineError) as caught:
+        tts_agent.synthesize_chunk("Ein Satz.", "Iapetus", "token")
+    assert str(caught.value) == errors.AUTH_EXPIRED
+
+
 def test_a_transient_failure_is_retried_after_a_wait():
     attempts = []
     waits = []

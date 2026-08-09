@@ -416,6 +416,16 @@ def test_each_failure_reports_a_kind_the_ui_can_branch_on(monkeypatch):
         assert payload["error_kind"] == expected
 
 
+def test_a_permission_failure_gets_its_own_error_kind(monkeypatch, stub_pipeline):
+    def refuse(*args, **kwargs):
+        raise errors.PipelineError(errors.NOT_PERMITTED)
+
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", refuse)
+    job = jobs.create()
+    jobs.run(job, "https://example.com/a", "Iapetus", confirm=False)
+    assert job.error_kind == "permission"
+
+
 def test_a_retrieval_failure_costs_nothing(monkeypatch):
     def boom(url, language="de"):
         raise errors.PipelineError(errors.RETRIEVAL_FAILED)

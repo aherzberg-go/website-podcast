@@ -49,6 +49,7 @@ _ENCODE_SHARE = 0.05  # and the tail spent turning WAV into MP3
 _ERROR_KINDS = {
     errors.RETRIEVAL_FAILED: "retrieval",
     errors.AUTH_EXPIRED: "auth",
+    errors.NOT_PERMITTED: "permission",
     errors.SYNTHESIS_FAILED: "synthesis",
     errors.FFMPEG_MISSING: "synthesis",
     errors.TOO_LONG: "too_long",
@@ -88,7 +89,7 @@ class Job:
     # cost_eur, which is the whole episode including the text step already paid
     # for. The dialog approves this figure and only this figure.
     synthesis_eur: float = 0.0
-    error_kind: str = ""  # retrieval | auth | synthesis | too_long
+    error_kind: str = ""  # retrieval | auth | permission | synthesis | too_long
     started: float = 0.0  # time.monotonic() at the start of run()
     finished: float = 0.0
     # Set while the job is waiting rather than working — at the synthesis gate,

@@ -5,6 +5,14 @@ AUTH_EXPIRED = (
     "Google credentials expired. "
     "Please run: gcloud auth application-default login"
 )
+# Deployed, the container uses a service account that does not expire, so
+# "credentials expired" is never the right diagnosis and the gcloud command it
+# suggests cannot even be run there. A 403 means a role is missing or an API is
+# not enabled.
+NOT_PERMITTED = (
+    "The server is not allowed to call this Google API. "
+    "Check the service account's roles and that the API is enabled."
+)
 SYNTHESIS_FAILED = "Speech synthesis failed. Please try again."
 FFMPEG_MISSING = "ffmpeg is not installed. Please run: brew install ffmpeg"
 TOO_LONG = "This article is too long to synthesize. Try a shorter one."
