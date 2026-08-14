@@ -6,4 +6,5 @@ backend/cache/
 backend/episodes/
 
 Podcast reader UI mockups/
+design_handoff_podcast_reader/
 .DS_Store
