@@ -32,7 +32,7 @@
     <section data-screen="aufnehmen">
       <div class="hero">
         <h1>Ein Link.<br>Fünf Minuten Hören.</h1>
-        <p class="lede">Artikel einfügen, Stimme wählen, zuhören. Fertige Folgen bleiben lokal gespeichert.</p>
+        <p class="lede">Artikel einfügen, zuhören. Fertige Folgen bleiben lokal gespeichert.</p>
 
         <div class="row url-row">
           <input class="input" id="url" type="url" inputmode="url" autocomplete="off"
@@ -40,31 +40,17 @@
           <button class="btn btn-primary" id="start">Start</button>
         </div>
 
-        <div class="row-fields stack">
-          <div class="field">
-            <label id="voice-label">Stimme</label>
-            <div class="seg" id="voice" role="radiogroup" aria-labelledby="voice-label">
-              <label class="seg-opt"><input type="radio" name="voice" value="Iapetus" checked>Iapetus</label>
-              <label class="seg-opt"><input type="radio" name="voice" value="Umbriel">Umbriel</label>
-            </div>
-          </div>
-          <div class="field">
-            <label id="language-label">Ausgabesprache</label>
-            <div class="seg" id="language" role="radiogroup" aria-labelledby="language-label">
-              <label class="seg-opt"><input type="radio" name="language" value="de" checked>Deutsch</label>
-              <label class="seg-opt"><input type="radio" name="language" value="en">English</label>
-              <label class="seg-opt"><input type="radio" name="language" value="fr">Français</label>
-            </div>
-          </div>
-          <div class="field">
-            <label id="persona-label">Stil</label>
-            <div class="seg" id="persona" role="radiogroup" aria-labelledby="persona-label">
-              <label class="seg-opt"><input type="radio" name="persona" value="voll" checked>Ausführlich</label>
-              <label class="seg-opt"><input type="radio" name="persona" value="kurz">Kurzfassung</label>
-              <label class="seg-opt"><input type="radio" name="persona" value="begeistert">Begeistert</label>
-            </div>
-          </div>
-        </div>
+        <!-- 4a: the three settings as a sentence, not as three controls. The text
+             is written by app.js from the radios in the sheet below, so it cannot
+             say one thing while Start does another. Empty here on purpose — no
+             design copy in the markup to drift out of date. -->
+        <button class="prefs" id="prefs" type="button"
+                aria-expanded="false" aria-controls="prefs-panel">
+          <span id="prefs-line"></span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+        </button>
 
         <p class="note form-error" id="voice-error" hidden></p>
       </div>
@@ -227,6 +213,57 @@
       <div class="dialog-actions">
         <button class="btn btn-ghost" id="remove-cancel">Abbrechen</button>
         <button class="btn btn-primary" id="remove-go">Löschen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4a: the three settings, one tap behind the line in the hero. Outside every
+       section for the same reason as the two dialogs above.
+
+       A bottom sheet at every width, not 4a below 720px and 4e's dialog above.
+       One container is one set of radios, and that is what lets the rest of
+       app.js go on reading #voice, #language and #persona without knowing this
+       sheet exists — start(), the error card's retry and the player's "Neu
+       synthetisieren" all needed no change. Two containers would have meant
+       either duplicate ids or moving the fields in the DOM. -->
+  <div class="sheet-backdrop" id="prefs-sheet" hidden
+       role="dialog" aria-modal="true" aria-labelledby="prefs-title">
+    <div class="sheet">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="prefs-title">Feineinstellung</h2>
+        <!-- Closes only. Every change has already applied and been stored by the
+             time this is pressed; there is nothing to save. -->
+        <button class="btn btn-ghost" id="prefs-done">Fertig</button>
+      </div>
+      <div class="prefs-panel" id="prefs-panel">
+        <div class="field">
+          <label id="voice-label">Stimme</label>
+          <div class="seg" id="voice" role="radiogroup" aria-labelledby="voice-label">
+            <label class="seg-opt"><input type="radio" name="voice" value="Iapetus" checked>Iapetus</label>
+            <label class="seg-opt"><input type="radio" name="voice" value="Umbriel">Umbriel</label>
+          </div>
+        </div>
+        <div class="field">
+          <label id="language-label">Ausgabesprache</label>
+          <div class="seg" id="language" role="radiogroup" aria-labelledby="language-label">
+            <label class="seg-opt"><input type="radio" name="language" value="de" checked>Deutsch</label>
+            <label class="seg-opt"><input type="radio" name="language" value="en">English</label>
+            <label class="seg-opt"><input type="radio" name="language" value="fr">Français</label>
+          </div>
+        </div>
+        <div class="field">
+          <label id="persona-label">Stil</label>
+          <!-- "Kurz" in the control, "Kurzfassung" everywhere else: three of these
+               have to fit one 390px row, and the canvas shortens it for the same
+               reason. PERSONA_LABELS still carries the long form, so the library
+               filter and the cost dialog are unchanged. -->
+          <div class="seg" id="persona" role="radiogroup" aria-labelledby="persona-label">
+            <label class="seg-opt"><input type="radio" name="persona" value="voll" checked>Ausführlich</label>
+            <label class="seg-opt"><input type="radio" name="persona" value="kurz">Kurz</label>
+            <label class="seg-opt"><input type="radio" name="persona" value="begeistert">Begeistert</label>
+          </div>
+        </div>
       </div>
     </div>
   </div>

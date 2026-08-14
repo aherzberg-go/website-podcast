@@ -120,6 +120,21 @@ navigating. Both live outside `<main>` and outside every `<section>`. The player
 screen gets a back chevron in the header, because with the nav links hidden
 there is otherwise no way back. None of the three appear above 720px.
 
+**Stimme, Ausgabesprache and Stil are not on the Aufnehmen page** (design turn
+4a). One `.prefs` line states the three current values — "Iapetus · Deutsch ·
+Ausführlich" — and a bottom sheet one tap behind it holds the fields. **The sheet
+is a sheet at every width**, not 4a's sheet below 720px and 4e's dialog above:
+one container means one set of radios, and because those radios kept their ids,
+names and values, `start()`, the error card's retry and the player's "Neu
+synthetisieren" all still read `#voice input:checked` and know nothing about the
+sheet. Two containers would have meant duplicate ids or moving fields in the DOM.
+
+The three values are remembered in `localStorage` under
+`url-zu-podcast:prefs`, so a choice outlives the tab — including a
+non-German language, which is worth knowing before pasting a URL. A stored value
+the app no longer offers is ignored rather than applied, which leaves the group's
+default checked: nothing checked would make `start()` read `null.value`.
+
 **The `<audio>` element is never moved in the DOM.** It sits outside every
 `<section>` and outside any container a render function replaces. Carrying it
 into re-rendered markup takes it out of the document and stops playback — this
@@ -130,8 +145,8 @@ How far you got in an episode, and the playback speed, are remembered in
 a laptop and a phone disagree about what has been heard, and the "Ungehört"
 filter is right only on the device you used.
 
-Both stylesheets are vendored from
-`Podcast reader UI mockups/design_handoff_podcast_reader/`:
+Both stylesheets are vendored from `design_handoff_podcast_reader/` (at the repo
+root, and in `.gitignore` — it is a design dump, not source):
 
 - `frontend/styles.css` — the Organic design system: tokens and components
   (`.btn`, `.card`, `.input`, `.seg`, `.tag`, `.nav`, `.table`, `.dialog`).
@@ -152,10 +167,17 @@ Both stylesheets are vendored from
   so a modal stays modal — without it the tab bar sits on top of a dialog that
   is waiting for an answer about money.
 
-Rules the design imposes and the code depends on: the content column hugs the
-left and never gets `margin-inline: auto`; one breakpoint at 720px; no inline
-`style=` attributes except data-driven widths and heights; decorative bar
-children are `<i>`, not `<span>`, because the CSS styles `> i` and the
+**The content column is centred, reversing the design system's left-hugging
+rule.** That was the owner's call, not the design's; the note that used to stand
+here said the column must never get `margin-inline: auto`, and it now does. Four
+things share the axis and all four have to agree or one sits off to the side:
+`.app-nav`, `.pad`, `#playbar` (a sibling of `.pad`, so it needs its own copy)
+and the prefs `.sheet`. Below 720px the column is narrower than `--app-col`, so
+`auto` resolves to zero and nothing moves.
+
+Other rules the design imposes and the code depends on: one breakpoint at 720px;
+no inline `style=` attributes except data-driven widths and heights; decorative
+bar children are `<i>`, not `<span>`, because the CSS styles `> i` and the
 mismatch fails silently.
 
 ## Planned architecture

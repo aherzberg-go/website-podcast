@@ -950,3 +950,69 @@ wall-clock time, so the only cost is memory, and eight chunks in flight are abou
 1.4 MB of PCM each against the tens of megabytes the assembled episode already
 holds. Unmeasured so far: whether Google rate-limits at eight. If it does, the
 chunk retry and the per-chunk cache mean a re-run resumes rather than re-paying.
+
+---
+
+## Step 7 — Voreinstellungen as one line and a sheet (2026-08-14)
+
+Design turn 4a: the three segmented controls leave the Aufnehmen page and become
+a single line stating their values, with the fields one tap behind it. Turn 4e
+puts that panel in a dialog on desktop; the owner asked for the sheet at every
+width instead.
+
+### What made this small
+
+**The radios kept their ids, names and values.** They moved from a `.row-fields`
+block in the hero into a `.prefs-panel` inside the sheet, and nothing else in
+`app.js` changed: `start()`, the error card's retry and the player's "Neu
+synthetisieren" all still read `#voice input:checked` and have no idea a sheet
+exists. That is also the reason for one container rather than 4a's sheet plus
+4e's dialog — two would have meant either duplicate ids or moving the fields in
+the DOM between breakpoints, and this project has already been bitten once by
+moving a live element.
+
+### Decisions the handoff did not settle
+
+- **"Kurz" in the control, "Kurzfassung" everywhere else.** Three Stil options
+  have to fit one 390px row; the canvas shortens it for the same reason.
+  `PERSONA_LABELS` still carries the long form, so the library filter chips and
+  the cost dialog are untouched.
+- **The voice error stays on the page**, not inside the panel as the README asks.
+  An error about the voice usually arrives with the panel closed, and a message
+  inside a closed sheet is a message nobody sees.
+- **Values are stored on every change, not on "Fertig".** There is no Save; a
+  value that only survived if you closed the sheet the approved way would be
+  worse than not remembering it at all.
+- **A stored value the app no longer offers is ignored**, leaving the default
+  checked. The stored string is compared against each radio rather than spliced
+  into a selector — it comes from `localStorage`, and a quote in it would throw
+  from `querySelector` instead of simply not matching.
+
+### The column is now centred
+
+Reversing a rule `CLAUDE.md` and `app.css` both stated, on the owner's request.
+Four things share the axis — `.app-nav`, `.pad`, `#playbar` and the sheet — and
+`#playbar` needs its own copy because it is a sibling of `.pad`. The sheet is
+centred with a negative margin rather than `translateX(-50%)`, because the
+slide-up animation already owns `transform` and the two would cancel.
+
+What was given up: the URL field no longer stays in one place as the window
+resizes, which is what the left edge bought. And the hero is capped at 560px
+inside a 900px column, so on a wide screen the heading sits left of the frame's
+centre while the sheet is centred in it — the pill and the panel it opens are not
+on the same axis. Both were flagged before the change and accepted.
+
+### Verified
+
+At 390px, 320px, 667×375 (small phone landscape) and 1280px: opening focuses the
+chosen option of the first field; Escape, the scrim and "Fertig" all close and
+return focus to the line; a click inside the sheet does not close it; a change
+rewrites the line and the stored value at once; `setBusy` disables the line and
+closes the sheet; no screen scrolls sideways. In landscape the sheet is 361px in
+a 375px viewport — "Fertig" is reachable with 14px to spare, which is the
+tightest thing in the layout.
+
+### Not done
+
+No real episode has been synthesized through the new control, and nothing has
+been tried on a phone.

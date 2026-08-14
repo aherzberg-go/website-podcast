@@ -450,6 +450,10 @@ mini.addEventListener('click', () => {
 function setBusy(busy) {
   $('#start').disabled = busy;
   $('#url').disabled = busy;
+  $('#prefs').disabled = busy;
+  // A sheet left open over a running job would offer three controls that are
+  // disabled inside it and change nothing about the job already in flight.
+  if (busy) closePrefs();
   $$('#voice input, #language input, #persona input').forEach((radio) => { radio.disabled = busy; });
 }
 
@@ -465,6 +469,111 @@ function resetUrl() {
   box.classList.remove('is-error');
   box.focus();
 }
+
+/* ---------- 4a: Voreinstellungen ----------------------------------------- */
+
+/* The three radios kept their ids, names and values when they moved into the
+   sheet, so nothing else in this file learned about any of this: start(), the
+   error card's retry and the player's "Neu synthetisieren" all still read
+   `#voice input:checked` and friends. All this section does is state the values
+   on the page, remember them, and open and close the panel. */
+
+const prefsSheet = $('#prefs-sheet');
+const PREFS_KEY = 'url-zu-podcast:prefs';
+const PREFS_FIELDS = ['voice', 'language', 'persona'];
+
+function currentPrefs() {
+  const chosen = {};
+  for (const field of PREFS_FIELDS) {
+    const radio = $(`#${field} input:checked`);
+    if (radio) chosen[field] = radio.value;
+  }
+  return chosen;
+}
+
+/* Stored on every change rather than when "Fertig" is pressed. The panel has no
+   Save — a value that only survived if you closed the sheet the approved way
+   would be worse than not remembering it at all. */
+function rememberPrefs() {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(currentPrefs()));
+  } catch { /* a full quota is not worth interrupting the form for */ }
+}
+
+/* Compared against the radios rather than used to build a selector: this value
+   comes out of localStorage, and a stored string with a quote in it would throw
+   from querySelector rather than simply not matching. A value the app no longer
+   offers is ignored, which leaves the group's default checked — never nothing,
+   because start() would then read `null.value`. */
+function restorePrefs() {
+  let stored;
+  try {
+    stored = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+  } catch {
+    stored = {};
+  }
+  for (const field of PREFS_FIELDS) {
+    const wanted = stored[field];
+    if (!wanted) continue;
+    for (const radio of $$(`#${field} input`)) {
+      if (radio.value === wanted) { radio.checked = true; break; }
+    }
+  }
+}
+
+/* The line is the only affordance on the page, so it has to be exactly what
+   Start would use. Built from the same two tables the library filters and the
+   cost dialog read, so one label cannot come out different in three places. */
+function drawPrefsLine() {
+  const { voice, language, persona } = currentPrefs();
+  $('#prefs-line').textContent =
+    [voice, languageTag(language).name, personaLabel(persona)].filter(Boolean).join(' · ');
+}
+
+function openPrefs() {
+  prefsSheet.hidden = false;
+  $('#prefs').setAttribute('aria-expanded', 'true');
+  // The chosen option of the first field, not "Fertig": the fields are what the
+  // sheet is for. The design system draws the ring only for :focus-visible, so a
+  // mouse-opened sheet gets no outline and a keyboard-opened one does.
+  const first = $('#prefs-panel input:checked') || $('#prefs-panel input');
+  if (first) first.focus();
+}
+
+function closePrefs() {
+  if (prefsSheet.hidden) return;
+  prefsSheet.hidden = true;
+  const line = $('#prefs');
+  line.setAttribute('aria-expanded', 'false');
+  // Back to what opened it, so a keyboard is not dropped at the top of the page.
+  // Not while it is disabled, though — setBusy closes the sheet on the way into
+  // a job, and focusing a disabled button silently moves focus to <body>.
+  if (!line.disabled) line.focus();
+}
+
+$('#prefs').addEventListener('click', openPrefs);
+$('#prefs-done').addEventListener('click', closePrefs);
+
+/* Only a hit on the scrim itself. The sheet is nested inside it, so anything
+   inside the sheet has a deeper target and must not close it. */
+prefsSheet.addEventListener('click', (event) => {
+  if (event.target === prefsSheet) closePrefs();
+});
+
+/* Applied immediately, as the design asks: there is no Save, so the line and the
+   stored value both follow the radio straight away. */
+$('#prefs-panel').addEventListener('change', () => {
+  rememberPrefs();
+  drawPrefsLine();
+});
+
+trapFocus(prefsSheet);
+
+/* Escape, on the document for the same reason as the other two overlays: it has
+   to work wherever focus happens to be. */
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !prefsSheet.hidden) closePrefs();
+});
 
 /* The job card is rebuilt from scratch on every poll, so it cannot itself be
    the live region — a screen reader would re-read the whole card each second.
@@ -1771,6 +1880,12 @@ ON_SHOW.folge = showEpisode;
 onPlaybackChange(markPlayingRow);
 onPlaybackChange(updatePlayer);
 onPlaybackChange(updateMini);
+
+// Before route(), and here rather than beside the rest of the prefs code: the
+// line is built from LANGUAGE_TAGS and PERSONA_LABELS, which are declared much
+// further down and would still be uninitialised up there.
+restorePrefs();
+drawPrefsLine();
 
 route();
 restoreJob();

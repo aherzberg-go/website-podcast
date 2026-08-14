@@ -26,6 +26,7 @@
   --app-error-tint: color-mix(in srgb, var(--app-error) 18%, transparent);
   --app-tabbar-h: 68px;
   --app-mini-h: 56px;
+  --app-sheet-w: 460px;      /* 4e's dialog width, reused by the sheet */
 }
 
 /* ---------- page shell ---------- */
@@ -37,14 +38,19 @@
   color: var(--color-text);
 }
 
-/* Left-anchored, NOT centered: the design system hugs the left edge, and a
-   fixed column that never re-centers keeps the URL field in the same place
-   as the window resizes. */
+/* Centred, on the owner's request, reversing the design system's left-hugging
+   column. The trade it makes: the URL field no longer stays put as the window
+   resizes, which is what the left edge bought. Below the breakpoint the column
+   is narrower than --app-col, so `auto` resolves to zero and nothing moves.
+   #playbar repeats this because it is a sibling of .pad, not a child, and the
+   sheet is centred with it — all four have to agree or one of them sits off to
+   the side of the rest. */
 .app-nav,
-.pad {
+.pad,
+#playbar {
   width: 100%;
   max-width: var(--app-col);
-  margin-inline: 0;
+  margin-inline: auto;
 }
 
 /* styles.css sets .nav { border-bottom: none }; the handoff and every canvas
@@ -76,7 +82,6 @@
               margin: 0 0 var(--space-6); }
 
 .row { display: flex; align-items: center; gap: var(--space-2); }
-.row-fields { display: flex; flex-wrap: wrap; gap: var(--space-6) var(--space-8); }
 
 .url-row .input  { flex: 1; min-height: 52px; font-size: 15px;
                    background: var(--color-neutral-100); }
@@ -115,6 +120,71 @@
 .article-head { display: flex; align-items: baseline; gap: var(--space-3); }
 .article-title { font-size: 20px; margin: 0; }
 .article .transcript { margin-top: var(--space-2); max-width: 640px; }
+
+/* ---------- 4a: Voreinstellungen — one line, one sheet ------------------- */
+
+/* Stimme, Ausgabesprache and Stil are not on the page any more. The line states
+   the three current values and the sheet behind it is one tap away: 4a's
+   argument is that three always-open controls make a two-field task look like a
+   settings form, when the defaults are right for almost every run.
+   A bottom sheet at every width rather than 4e's desktop dialog — see the
+   comment on #prefs-sheet in index.html for why one container matters. */
+
+.prefs {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin-top: var(--space-3);
+  min-height: 44px; padding: 0 14px;
+  border: 0; border-radius: 999px; background: transparent;
+  color: var(--color-neutral-700);
+  font: 400 13.5px/1.3 var(--font-body);
+  text-align: left; cursor: pointer;
+}
+.prefs:hover  { background: color-mix(in srgb, var(--color-accent) 8%, transparent); }
+.prefs:active { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.prefs svg { flex: none; transition: transform 120ms ease; }
+.prefs[aria-expanded="true"] svg { transform: rotate(90deg); }
+/* While a job runs, like the URL field and Start. .btn's own disabled opacity
+   does not reach here — .prefs is not a .btn. */
+.prefs:disabled { opacity: .45; cursor: default; }
+
+.prefs-panel { display: flex; flex-direction: column; gap: var(--space-4); }
+.prefs-panel .seg { display: flex; width: 100%; }
+.prefs-panel .seg-opt { flex: 1; justify-content: center; min-height: 44px;
+                        font-size: 14px; }
+/* The three Stil options are the longest row in the sheet; the canvas drops them
+   a step so they fit a 390px width. */
+.prefs-panel #persona .seg-opt { font-size: 13.5px; }
+/* `> label` deliberately: every .seg-opt is a <label> too, and a descendant
+   selector here would outrank .seg-opt and shrink the option text with it. */
+.prefs-panel .field > label { font-size: 12.5px; }
+
+/* The scrim. Unlike .dialog-backdrop this sets no display, so `hidden` works
+   without help — said out loud because this file's other two overlays both
+   needed a rule and the next reader will assume this one does too. */
+.sheet-backdrop { position: fixed; inset: 0; z-index: 30;
+                  background: rgba(32, 30, 29, .28); }
+
+/* Bottom-anchored at every width. Above the breakpoint it takes 4e's dialog
+   width rather than spanning a 1400px window, which would read as a toolbar
+   rather than a sheet, and it is centred on the same axis as the column above
+   it. Centred with a negative margin rather than translateX(-50%), because the
+   slide-up below already owns `transform` and the two would cancel. */
+.sheet {
+  position: fixed; inset: auto auto 0 50%; z-index: 31;
+  width: 100%; max-width: var(--app-sheet-w);
+  margin-left: calc(var(--app-sheet-w) / -2);
+  background: var(--color-bg);
+  border-radius: calc(var(--radius-lg) * 1.4) calc(var(--radius-lg) * 1.4) 0 0;
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-3) var(--space-4) var(--space-6);
+  animation: sheet-in 180ms ease;
+}
+.sheet-grip { width: 38px; height: 4px; border-radius: 999px;
+              background: var(--color-neutral-400); margin: 0 auto var(--space-4); }
+.sheet-head { display: flex; align-items: baseline; margin-bottom: var(--space-4); }
+.sheet-head h2 { font-size: 20px; margin: 0; }
+.sheet-head .btn { margin-left: auto; min-height: 36px; padding-inline: 12px; }
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
 
 /* ---------- job card: running / done / error ---------- */
 
@@ -210,11 +280,9 @@
    it sits outside every <section> and outside #job-slot so that neither a
    screen switch nor the next poll's re-render can take it out of the document
    and stop playback. Phase 5 replaces this with the designed player.
-   The column geometry is repeated here rather than inherited, because #playbar
-   is a sibling of .pad rather than a child of it. */
+   Its column width and centring are up with .pad's, because #playbar is a
+   sibling of .pad rather than a child of it; only the padding is here. */
 #playbar {
-  width: 100%;
-  max-width: var(--app-col);
   padding: 0 var(--space-8) var(--space-8);
 }
 #playbar audio { display: block; width: 100%; }
@@ -431,8 +499,16 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   /* segmented controls go full width, 44px targets */
   .seg { display: flex; width: 100%; }
   .seg .seg-opt { flex: 1; justify-content: center; min-height: 44px; }
-  .row-fields { flex-direction: column; gap: var(--space-4); }
-  .row-fields > .field { width: 100%; }
+
+  /* 4a: the line spans the column with the chevron on the right edge, and the
+     sheet spans the viewport. `max(…, env(…))` rather than env() alone — there
+     is no viewport-fit=cover in the viewport meta, so env() is zero here and the
+     fixed value is what actually clears the home indicator. Adding
+     viewport-fit without also revisiting the tab bar would move both under it. */
+  .prefs { display: flex; width: 100%; margin-top: var(--space-4); padding-inline: 4px; }
+  .prefs svg { margin-left: auto; }
+  .sheet { left: 0; right: 0; width: auto; max-width: none; margin-left: 0;
+           padding-bottom: max(var(--space-6), env(safe-area-inset-bottom)); }
 
   .job { padding: var(--space-4); gap: var(--space-3); }
   .job-foot { flex-direction: column; gap: 2px; font-size: 11px; }
@@ -523,4 +599,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
    any transition, including ones added later. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
+  /* The sheet's slide-up is an animation, not a transition, so the line above
+     does not reach it. It still appears — instantly. */
+  .sheet { animation: none; }
 }
