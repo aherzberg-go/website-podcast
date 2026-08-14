@@ -1,0 +1,62 @@
+import pytest
+
+from backend import content_agent, personas
+
+
+def test_the_default_persona_is_one_of_the_registered_ones():
+    assert personas.DEFAULT in personas.PERSONAS
+
+
+def test_every_persona_carries_a_label_and_an_instruction():
+    for key, spec in personas.PERSONAS.items():
+        assert spec["label"], key
+        assert spec["instruction"], key
+        assert "{language}" in spec["instruction"], key
+
+
+def test_every_persona_asks_for_the_title_marker():
+    # The pipeline lifts the title out of the prose. A persona that forgot to
+    # ask for it would file every episode under a URL slug.
+    for key, spec in personas.PERSONAS.items():
+        assert "[[TITEL:" in spec["instruction"], key
+
+
+def test_an_unknown_persona_is_refused_rather_than_silently_defaulted():
+    with pytest.raises(KeyError):
+        personas.instruction("professor")
+
+
+def test_the_default_persona_contributes_nothing_to_a_key():
+    # Every episode on disk was made with it. A key that grew a suffix would
+    # re-buy each of them the next time its URL came round.
+    assert personas.key_part(personas.DEFAULT) == ""
+
+
+def test_the_full_persona_cuts_the_academic_apparatus():
+    text = personas.instruction("voll").lower()
+    assert "appendix" in text
+    assert "bibliography" in text or "references" in text
+
+
+def test_the_full_persona_says_what_to_do_with_figure_references():
+    assert "figure" in personas.instruction("voll").lower()
+
+
+def test_the_full_persona_forbids_speaking_inline_citations():
+    assert "citation" in personas.instruction("voll").lower()
+
+
+def test_the_full_persona_does_not_demand_every_name_be_read_out():
+    # Ten author names in a row is what the unsoftened rule produced.
+    assert "author names" in personas.instruction("voll")
+
+
+def test_the_instruction_names_the_output_language():
+    filled = content_agent.system_instruction("fr", "voll")
+    assert "French" in filled
+    assert "{language}" not in filled
+
+
+def test_the_old_module_level_instruction_is_gone():
+    # Two copies of a prompt is how one of them quietly stops being used.
+    assert not hasattr(content_agent, "_INSTRUCTION")
