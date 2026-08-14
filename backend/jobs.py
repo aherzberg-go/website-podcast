@@ -23,6 +23,7 @@ from backend import (
     encode,
     errors,
     narration,
+    personas,
     pricing,
     store,
     tts_agent,
@@ -75,6 +76,12 @@ class Job:
     # language, so a retry that picked the language up from the form instead
     # would re-pay for every chunk whenever the form had moved on.
     language: str = ""
+    # On the record for the same reason as `voice` and `language`: a retry has
+    # to repeat the style that was asked for. Read back from the form instead,
+    # it would retry in whatever the radio buttons say now — and, since the
+    # persona is part of the episode key, would then buy a second episode
+    # rather than resume the first.
+    persona: str = ""
     # Everything below exists so the UI can render the designed cards without
     # parsing `stage` or matching on an English error string.
     title: str = ""
@@ -180,6 +187,7 @@ def snapshot(job: Job) -> dict:
         "url": job.url,
         "voice": job.voice,
         "language": job.language,
+        "persona": job.persona,
         "title": job.title,
         "host": job.host,
         "words": job.words,
@@ -230,7 +238,9 @@ def _title_from_url(url: str) -> str:
     return title or parsed.netloc
 
 
-def _narration(url: str, language: str) -> tuple[narration.Narration, bool]:
+def _narration(
+    url: str, language: str, persona: str
+) -> tuple[narration.Narration, bool]:
     """Step A, with its cache checked first.
 
     What is cached is the RAW model output, markers included, so the parser can
@@ -244,7 +254,7 @@ def _narration(url: str, language: str) -> tuple[narration.Narration, bool]:
     stored, would be served that way forever. The project's rule everywhere
     else is that a failed job beats silent audio.
     """
-    key = cache.text_key(url, language)
+    key = cache.text_key(url, language, persona)
     cached = cache.read_text(key)
     if cached is not None:
         parsed = narration.parse(cached)
@@ -256,7 +266,7 @@ def _narration(url: str, language: str) -> tuple[narration.Narration, bool]:
         # the only way out would be deleting the cache directory by hand.
         logger.warning("Cached narration has no speakable text — fetching again")
 
-    raw = content_agent.fetch_narration(url, language)
+    raw = content_agent.fetch_narration(url, language, persona)
     parsed = narration.parse(raw)
     if not parsed.text:
         logger.warning("Narration contained markers but no speakable text")
@@ -334,6 +344,7 @@ def _synthesize_and_store(
         created=store.created_now(),
         voice=job.voice,
         language=job.language,
+        persona=job.persona,
         chars=job.chars,
         words=job.words,
         duration=duration,
@@ -435,6 +446,7 @@ def run(
     url: str,
     voice: str,
     language: str = config.DEFAULT_LANGUAGE,
+    persona: str = personas.DEFAULT,
     confirm: bool = True,
     force: bool = False,
 ) -> None:
@@ -460,6 +472,7 @@ def run(
     job.url = url
     job.voice = voice
     job.language = language
+    job.persona = persona
     job.state = "running"
     job.stage = STAGES["fetching"]
     job.progress = 0.0
@@ -471,7 +484,7 @@ def run(
         job.title = _title_from_url(url)  # until the model supplies one
         job.host = _host(url)
 
-        parsed, from_cache = _narration(url, language)
+        parsed, from_cache = _narration(url, language, persona)
         # The clean text, markers stripped: what is safe to speak, what the
         # transcript shows, and what the character count is charged for —
         # one string for all three, so they cannot describe different things.
@@ -504,7 +517,7 @@ def run(
         job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
         job.synthesis_eur = pricing.synthesis_estimate_eur(job.words, job.chars)
 
-        audio_id = store.audio_key(url, voice, language)
+        audio_id = store.audio_key(url, voice, language, persona)
         # is_complete, not has_audio: a stored episode is both halves, and
         # what counts as complete is the store's business. See
         # store.is_complete.
@@ -550,11 +563,14 @@ def start(
     url: str,
     voice: str,
     language: str = config.DEFAULT_LANGUAGE,
+    persona: str = personas.DEFAULT,
     confirm: bool = True,
     force: bool = False,
 ) -> Job:
     job = create()
     threading.Thread(
-        target=run, args=(job, url, voice, language, confirm, force), daemon=True
+        target=run,
+        args=(job, url, voice, language, persona, confirm, force),
+        daemon=True,
     ).start()
     return job

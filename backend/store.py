@@ -57,6 +57,10 @@ class Episode:
     created: str = ""
     voice: str = ""
     language: str = ""
+    # Which narration style made this. Empty on every record written before
+    # personas existed, and those were all made in the default style — so the
+    # frontend reads an empty value as "Ausführlich" rather than as unknown.
+    persona: str = ""
     chars: int = 0
     words: int = 0
     duration: float = 0.0  # seconds of audio
