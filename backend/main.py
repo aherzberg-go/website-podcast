@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import config, disk, jobs, store
+from backend import config, disk, jobs, personas, store
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -41,6 +41,9 @@ class ProcessRequest(BaseModel):
     url: str
     voice: str = config.DEFAULT_VOICE
     language: str = config.DEFAULT_LANGUAGE
+    # The narration style. Defaults to the one every episode so far was made in,
+    # so a client that does not send this keeps working unchanged.
+    persona: str = personas.DEFAULT
     # Pause after the fetch and wait for POST /confirm before buying any speech.
     # On by default: the safe answer is the one you get by saying nothing.
     confirm: bool = True
@@ -69,13 +72,23 @@ def process(request: ProcessRequest) -> dict:
             status_code=400,
             detail=f"Unknown language. Choose one of: {', '.join(config.LANGUAGES)}",
         )
+    if request.persona not in personas.PERSONAS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown persona. Choose one of: {', '.join(personas.PERSONAS)}",
+        )
     url = request.url.strip()
     if not url.startswith(("http://", "https://")):
         raise HTTPException(
             status_code=400, detail="URL must start with http:// or https://"
         )
     job = jobs.start(
-        url, request.voice, request.language, request.confirm, request.force
+        url,
+        request.voice,
+        request.language,
+        request.persona,
+        request.confirm,
+        request.force,
     )
     return {"job_id": job.id}
 

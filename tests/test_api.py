@@ -14,10 +14,11 @@ def no_background_work(monkeypatch):
     """Create the job record without running the real pipeline."""
     started = {}
 
-    def fake_start(url, voice, language=None, confirm=True, force=False):
+    def fake_start(url, voice, language=None, persona=None, confirm=True, force=False):
         started["url"] = url
         started["voice"] = voice
         started["language"] = language
+        started["persona"] = persona
         started["confirm"] = confirm
         started["force"] = force
         return jobs.create()
@@ -346,3 +347,25 @@ def test_the_static_mount_does_not_shadow_the_api(client):
     # StaticFiles mounted at "/" would swallow these. It must be at /static.
     assert client.get("/status/nope").status_code == 404
     assert client.post("/process", json={"url": "nope"}).status_code == 400
+
+
+def test_process_accepts_a_persona(client, no_background_work):
+    response = client.post(
+        "/process", json={"url": "https://example.com/a", "persona": "kurz"}
+    )
+    assert response.status_code == 200
+    assert no_background_work["persona"] == "kurz"
+
+
+def test_process_defaults_to_the_full_persona(client, no_background_work):
+    # An older client that sends no persona at all keeps working unchanged.
+    client.post("/process", json={"url": "https://example.com/a"})
+    assert no_background_work["persona"] == "voll"
+
+
+def test_an_unknown_persona_is_refused_before_anything_is_spent(client):
+    response = client.post(
+        "/process", json={"url": "https://example.com/a", "persona": "professor"}
+    )
+    assert response.status_code == 400
+    assert "persona" in response.json()["detail"].lower()
