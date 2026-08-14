@@ -17,13 +17,21 @@ import contextlib
 import shutil
 from pathlib import Path
 
-from backend import config, disk
+from backend import config, disk, personas
 
 
-def text_key(url: str, language: str) -> str:
-    """Key for a narration. Language is part of it: the German and English
-    narrations of one article are different texts."""
-    return disk.digest(f"{url}|{language}")
+def text_key(url: str, language: str, persona: str = personas.DEFAULT) -> str:
+    """Key for a narration.
+
+    Language is part of it: the German and English narrations of one article are
+    different texts. So is the persona, for the stronger reason — a Kurzfassung
+    and a full narration of the same article are different texts too, and a
+    shared key would serve whichever was made first as if it were the other.
+
+    The default persona adds nothing to the key, so narration paid for before
+    personas existed is still found. See personas.key_part.
+    """
+    return disk.digest(f"{url}|{language}{personas.key_part(persona)}")
 
 
 def chunk_key(text: str, voice: str, language: str) -> str:

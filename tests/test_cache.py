@@ -176,3 +176,18 @@ def test_invalid_keys_are_rejected():
     assert not disk.is_valid_key("XYZ")
     assert not disk.is_valid_key("0" * 15)
     assert not disk.is_valid_key("0" * 17)
+
+
+def test_a_persona_changes_the_narration_key():
+    assert cache.text_key("https://x.example/a", "de", "kurz") != cache.text_key(
+        "https://x.example/a", "de", "voll"
+    )
+
+
+def test_the_default_persona_keeps_the_narration_key_it_always_had():
+    # Narration already paid for stays reachable; nothing is re-fetched.
+    from backend import disk
+
+    assert cache.text_key("https://x.example/a", "de") == disk.digest(
+        "https://x.example/a|de"
+    )

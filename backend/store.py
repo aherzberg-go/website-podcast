@@ -19,7 +19,7 @@ import logging
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from backend import config, disk
+from backend import config, disk, personas
 
 logger = logging.getLogger(__name__)
 
@@ -99,9 +99,17 @@ def created_now() -> str:
     return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def audio_key(url: str, voice: str, language: str) -> str:
-    """Key for a finished episode. Voice and language both change the audio."""
-    return disk.digest(f"{url}|{voice}|{language}")
+def audio_key(
+    url: str, voice: str, language: str, persona: str = personas.DEFAULT
+) -> str:
+    """Key for a finished episode.
+
+    Voice, language and persona all change the audio, so all three are in the
+    key — except that the default persona contributes nothing, which is what
+    keeps every episode stored before personas existed exactly where it is.
+    See personas.key_part.
+    """
+    return disk.digest(f"{url}|{voice}|{language}{personas.key_part(persona)}")
 
 
 def _directory() -> Path:

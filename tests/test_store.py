@@ -312,3 +312,19 @@ def test_delete_removes_both_audio_and_metadata():
 
 def test_delete_of_something_absent_does_not_raise():
     store.delete("0123456789abcdef")
+
+
+def test_a_persona_changes_the_episode_key():
+    assert store.audio_key(
+        "https://x.example/a", "Iapetus", "de", "kurz"
+    ) != store.audio_key("https://x.example/a", "Iapetus", "de", "voll")
+
+
+def test_the_default_persona_keeps_the_episode_key_every_stored_record_has():
+    # The whole library was written before personas existed. A suffix here
+    # would strand every one of those episodes and re-buy them on the next run.
+    from backend import disk
+
+    assert store.audio_key("https://x.example/a", "Iapetus", "de") == disk.digest(
+        "https://x.example/a|Iapetus|de"
+    )
