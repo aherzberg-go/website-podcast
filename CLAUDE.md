@@ -165,7 +165,7 @@ FastAPI on `localhost:8000` serves both the JSON API and the frontend
 opening the HTML as a `file://` URL would trigger CORS errors against the API.
 
 ```
-POST   /process  {url, voice, language, confirm, force} → {job_id}  returns immediately
+POST   /process  {url, voice, language, persona, confirm, force} → {job_id}
 POST   /confirm/{job_id}      {proceed} → {ok}; 404 unknown, 409 not waiting
 GET    /status/{job_id}       → the job snapshot (see below)
 GET    /text/{job_id}         → {text} — the narration, fetched ONCE, not per poll
@@ -188,7 +188,8 @@ goes through the approval gate — which happens by itself, because the gate liv
 inside the branch the flag steers the job into.
 
 `/status` always carries `state`, `stage`, `progress`, `url`, `voice`,
-`language`, `title`, `host`, `words`, `chars`, `chunks_done`, `chunks_total`,
+`language`, `persona`, `title`, `host`, `words`, `chars`, `chunks_done`,
+`chunks_total`,
 `has_text`, `text_from_cache`, `queued`, `cost_eur`, `synthesis_eur` and
 `elapsed`, plus `audio_id` and `error` + `error_kind` once they are known. The
 narration itself is **not** in this payload — it is ~16 KB and the browser polls
@@ -292,6 +293,23 @@ into `app.js`, for the one sentence in the dialog that names a length.
   constant, so asking for English would have filed German audio under an
   English key, permanently. Adding a fourth language is one entry here plus one
   radio button.
+- **One table for the narration style, and the default one is invisible in the
+  key.** `backend/personas.py` holds, per persona, its German label and the
+  whole system instruction — not a fragment spliced into a shared template,
+  because the three personas disagree about whether there is an introduction,
+  whether there are chapters, how long the result may be, and whether the
+  narrator may have a reaction of its own. `voll` is today's faithful narration,
+  `kurz` is 150–400 words, `begeistert` tells a friend the interesting parts and
+  is the only one allowed to speak in the first person (it still may not add a
+  fact the article does not contain). The persona is part of the narration cache
+  key and the episode key, so a Kurzfassung and a full narration of one article
+  are two episodes rather than one overwriting the other. But
+  `personas.key_part` returns an empty string for the default, so every episode
+  stored before personas existed keeps exactly the key it has: a suffix there
+  would have stranded the whole library and re-bought each episode the next time
+  its URL came round. Chunk keys are untouched — they are content-addressed, so
+  identical text is legitimately shared. `Episode.persona` is empty on those
+  older records, and the frontend reads empty as `voll` rather than as unknown.
 - **Title and chapters are markers inside the prose, not structured output.**
   The content model is asked for `[[TITEL: …]]` and `[[KAPITEL: …]]` on their
   own lines; `backend/narration.py` lifts them out. Inline markers rather than

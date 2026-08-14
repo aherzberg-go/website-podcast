@@ -918,3 +918,35 @@ tab stop, nothing announced. Its title is now a real `<a href="#folge/…">`, wh
 gives the keyboard and a screen reader the same destination the tap has. A link
 rather than `role="button"` on the pill itself, because the pause button inside
 it may not sit inside another control.
+
+## Personas (Step 7, 2026-08-14)
+
+**The style is a whole prompt, not a modifier.** Three narration styles ship —
+`voll`, `kurz`, `begeistert` — and each is its own complete system instruction in
+`backend/personas.py`. A shared skeleton with a swappable paragraph was the
+obvious shape and the wrong one: the styles disagree about whether there is a
+cold open, whether chapter markers exist at all, how long the result may be, and
+whether the narrator is allowed to say what surprised it.
+
+**Most of what a "scientific paper" persona would have done, the default already
+did.** Tried on a real paper before any of this was built, the existing prompt
+dropped inline citations like "(Dasgupta and Maskin 2005)" of its own accord and
+handled figure references sensibly — the instruction against parenthetical asides
+that do not work aloud was already covering it. Rather than a fourth persona, the
+default now names those behaviours explicitly, plus cutting the appendix and the
+bibliography. The fidelity rule was softened at the same time: "preserve all
+important names" made it read a ten-name author list aloud.
+
+**The default persona had to stay invisible in the key.** Both the narration
+cache and the episode store key on what was asked for, and the persona has to be
+in there or a Kurzfassung would be served in place of the full episode forever.
+But every episode already on disk was made before personas existed, so a suffix
+for the default would have made the whole library unreachable — the rows would
+still be listed while the next run of the same URL bought the article again.
+`personas.key_part` returns "" for the default, which keeps the old keys exact.
+
+**Eight chunks at a time instead of four.** Billing is by text volume, not by
+wall-clock time, so the only cost is memory, and eight chunks in flight are about
+1.4 MB of PCM each against the tens of megabytes the assembled episode already
+holds. Unmeasured so far: whether Google rate-limits at eight. If it does, the
+chunk retry and the per-chunk cache mean a re-run resumes rather than re-paying.
