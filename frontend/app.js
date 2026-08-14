@@ -450,7 +450,7 @@ mini.addEventListener('click', () => {
 function setBusy(busy) {
   $('#start').disabled = busy;
   $('#url').disabled = busy;
-  $$('#voice input, #language input').forEach((radio) => { radio.disabled = busy; });
+  $$('#voice input, #language input, #persona input').forEach((radio) => { radio.disabled = busy; });
 }
 
 function showFormError(message) {
@@ -486,11 +486,12 @@ function announce(message) {
    episode that is already stored. One function rather than a second copy of
    this sequence, so that how a rejected job is reported cannot come to depend
    on which button started it. */
-async function start(url, voice, language, force = false) {
+async function start(url, voice, language, persona, force = false) {
   const box = $('#url');
   if (url === undefined) url = box.value.trim();
   if (voice === undefined) voice = $('#voice input:checked').value;
   if (language === undefined) language = $('#language input:checked').value;
+  if (persona === undefined) persona = $('#persona input:checked').value;
   if (!url) { box.focus(); return; }
   // So the field never disagrees with what is actually being worked on.
   box.value = url;
@@ -502,7 +503,7 @@ async function start(url, voice, language, force = false) {
 
   let payload;
   try {
-    payload = await postJson('/process', { url, voice, language, force });
+    payload = await postJson('/process', { url, voice, language, persona, force });
   } catch (err) {
     setBusy(false);
     clearCard();
@@ -632,7 +633,10 @@ function openApproval(job) {
     `${count(job.chars)} Zeichen, geschätzt ${estimatedMinutes(job.words)} Audio. `
     + 'Der Text ist schon abgerufen und kostet nichts mehr; '
     + 'bezahlt wird nur die Stimme.';
-  $('#approve-voice').textContent = `Sprachsynthese, ${job.voice}`;
+  // The style is named here too: it is the setting that decides how much audio
+  // this amount is buying, and the dialog is the last point before it is spent.
+  $('#approve-voice').textContent =
+    `Sprachsynthese, ${job.voice} · ${personaLabel(personaOf(job))}`;
   $('#approve-amount').textContent = euro(job.synthesis_eur);
   $('#approve-threshold').textContent = euro(MUTE_BELOW);
   $('#approve-mute').checked = false;
@@ -824,13 +828,14 @@ function fetchLine(job) {
 
 /* The failed or declined job's OWN article, not whatever the box holds now —
    the form may have moved on, and the paid-for chunks in the cache are keyed by
-   voice and language as well as url. Written once because getting it wrong in
-   one of the two cards silently re-buys every chunk.
-   The three strings are pulled out rather than captured with the snapshot, so
+   voice, language and persona as well as url. Written once because getting it
+   wrong in one of the two cards silently re-buys every chunk.
+   The four strings are pulled out rather than captured with the snapshot, so
    the handler outlives only them and not the whole payload. */
 function restartHandler(job) {
-  const { url, voice, language } = job;
-  return () => start(url || undefined, voice || undefined, language || undefined);
+  const { url, voice, language, persona } = job;
+  return () => start(url || undefined, voice || undefined, language || undefined,
+                     persona || undefined);
 }
 
 function eta(job) {
@@ -1199,6 +1204,23 @@ function languageTag(code) {
   return LANGUAGE_TAGS[code] || { name: code || '', tag: 'tag-neutral' };
 }
 
+/* The narration style's German label, in one table for the same reason. An
+   empty value is not unknown: it is what every record written before personas
+   existed carries, and all of those were made in the full style. */
+const PERSONA_LABELS = {
+  voll: 'Ausführlich',
+  kurz: 'Kurzfassung',
+  begeistert: 'Begeistert',
+};
+
+function personaOf(episode) {
+  return episode.persona || 'voll';
+}
+
+function personaLabel(code) {
+  return PERSONA_LABELS[code] || code;
+}
+
 /* The fetched list, kept so a filter change and a playback tick re-render from
    memory rather than asking the server again. */
 let library = [];
@@ -1207,17 +1229,19 @@ let activeFilter = { kind: 'all', value: '' };
 // of rebuilding the list under the user's scroll position. See episodeRow.
 let rows = new Map();
 
-/* Alle · Ungehört · one per language present · one per voice present. Derived
-   from the list rather than from config.LANGUAGES: a filter for a language you
+/* Alle · Ungehört · one per language, voice and style present. Derived from the
+   list rather than from the tables above: a filter for a language or a style you
    have never used narrows to nothing and is only in the way. */
 function filtersFor(episodes) {
   const languages = [...new Set(episodes.map((e) => e.language).filter(Boolean))];
   const voices = [...new Set(episodes.map((e) => e.voice).filter(Boolean))];
+  const styles = [...new Set(episodes.map(personaOf))];
   return [
     { kind: 'all', value: '', label: 'Alle' },
     { kind: 'unheard', value: '', label: 'Ungehört' },
     ...languages.map((l) => ({ kind: 'language', value: l, label: languageTag(l).name })),
     ...voices.map((v) => ({ kind: 'voice', value: v, label: v })),
+    ...styles.map((p) => ({ kind: 'persona', value: p, label: personaLabel(p) })),
   ];
 }
 
@@ -1227,6 +1251,7 @@ function matchesFilter(episode, positions) {
   if (activeFilter.kind === 'unheard') return positionOf(episode.key, positions) === 0;
   if (activeFilter.kind === 'language') return episode.language === activeFilter.value;
   if (activeFilter.kind === 'voice') return episode.voice === activeFilter.value;
+  if (activeFilter.kind === 'persona') return personaOf(episode) === activeFilter.value;
   return true;
 }
 
@@ -1289,6 +1314,11 @@ function episodeRow(episode) {
 
   const language = languageTag(episode.language);
   row.append(el('span', `tag ${language.tag}`, language.name));
+  // Only the styles that are not the ordinary one. Tagging every row with
+  // "Ausführlich" would say nothing and cost a column's worth of width.
+  if (personaOf(episode) !== 'voll') {
+    row.append(el('span', 'tag tag-neutral', personaLabel(personaOf(episode))));
+  }
   row.append(el('span', 'ep-dur', length));
 
   // The canvas shows no delete control, so it stays quiet: a ghost button, and
@@ -1627,11 +1657,14 @@ function transcriptPanel(episode) {
   // A full re-spend, so it goes through the approval dialog exactly like a new
   // article — which is what `force` on /process is for. Aufnehmen first: that
   // is where the job card and the dialog live.
-  const { url, voice, language } = episode;
+  const { url, voice, language, persona } = episode;
   const again = el('button', 'btn btn-ghost', 'Neu synthetisieren');
   again.addEventListener('click', () => {
     location.hash = '#aufnehmen';
-    start(url, voice, language, true);
+    // Records written before personas existed carry none; they were all made in
+    // the default style, and passing undefined here would read the form instead
+    // and could re-synthesize this episode as something else.
+    start(url, voice, language, persona || 'voll', true);
   });
   actions.append(again);
   box.append(actions);
@@ -1648,6 +1681,9 @@ function renderPlayer(episode) {
   const tags = el('div', 'row player-tags');
   tags.append(el('span', `tag ${language.tag}`, language.name));
   if (episode.voice) tags.append(el('span', 'tag tag-neutral', episode.voice));
+  if (personaOf(episode) !== 'voll') {
+    tags.append(el('span', 'tag tag-neutral', personaLabel(personaOf(episode))));
+  }
   tags.append(el('span', 'tag tag-neutral', clock(episode.duration)));
 
   const title = el('h1', 'player-title', episode.title || episode.host || 'Ohne Titel');

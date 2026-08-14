@@ -91,7 +91,11 @@ DEFAULT_LANGUAGE = "de"
 MAX_CHUNK_BYTES = 3_800
 
 # Billing is by text volume, not by wall-clock time, so concurrency is free.
-TTS_CONCURRENCY = 4
+# Eight rather than four roughly halves the wall-clock time of a long episode.
+# It does not move peak memory in any way that matters: eight chunks in flight
+# are eight times ~3.8 KB of text and about 1.4 MB of PCM each, against the tens
+# of megabytes the assembled episode already occupies.
+TTS_CONCURRENCY = 8
 
 # The longest episode this will synthesize, in seconds of audio. A hard limit
 # rather than a warning, because the approval dialog can be suppressed for small

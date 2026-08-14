@@ -84,3 +84,7 @@ def test_wrap_google_error_falls_back_for_other_failures():
 def test_wrap_google_error_passes_pipeline_errors_through_unchanged():
     original = errors.PipelineError(errors.RETRIEVAL_FAILED)
     assert errors.wrap_google_error(original, errors.SYNTHESIS_FAILED) is original
+
+
+def test_eight_chunks_are_synthesized_at_a_time():
+    assert config.TTS_CONCURRENCY == 8

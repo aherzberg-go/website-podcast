@@ -95,7 +95,7 @@ def test_results_keep_their_original_order_despite_arrival_order():
     assert result == [f"audio-{i}".encode() for i in range(total)]
 
 
-def test_concurrency_is_capped_at_four():
+def test_concurrency_is_capped_at_the_configured_limit():
     active = 0
     peak = 0
     lock = threading.Lock()
@@ -113,7 +113,7 @@ def test_concurrency_is_capped_at_four():
     tts_agent.synthesize_all(
         [f"Absatz {i}" for i in range(12)], "Iapetus", synth=counting_synth
     )
-    assert peak <= 4
+    assert peak <= config.TTS_CONCURRENCY
 
 
 def test_progress_is_reported_for_every_chunk():
