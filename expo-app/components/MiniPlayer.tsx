@@ -5,7 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { clock } from '../lib/format';
 import { usePlayer } from '../lib/player';
-import { color, radius, space, type as t } from '../theme';
+import { color, opacity, radius, space, type as t } from '../theme';
 
 export default function MiniPlayer() {
   const router = useRouter();
@@ -28,7 +28,7 @@ export default function MiniPlayer() {
       <Pressable onPress={toggle} disabled={!resumeReady} hitSlop={8} style={{
         width: 40, height: 40, borderRadius: 999, backgroundColor: color.accent,
         alignItems: 'center', justifyContent: 'center',
-        opacity: resumeReady ? 1 : 0.45,
+        opacity: resumeReady ? 1 : opacity.disabled,
       }}>
         <Text style={{ color: color.bg, fontSize: 13 }}>{playing ? '❙❙' : '▶'}</Text>
       </Pressable>

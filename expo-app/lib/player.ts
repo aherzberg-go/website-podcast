@@ -25,6 +25,14 @@ export const SPEEDS = [1, 1.25, 1.5, 2] as const;
 
 let player: AudioPlayer | null = null;
 
+// Every load() bumps this and re-checks it after each await. Two quick taps
+// on different episodes otherwise interleave across the awaited seek — the
+// first load's continuation would attach its listener (closing over episode
+// A's key) to episode B's player and file B's positions under A's key.
+// stop() bumps it too, so an in-flight load dies instead of crashing on the
+// nulled player.
+let loadSeq = 0;
+
 // One module-level number shared across episodes, never reset by a load —
 // exactly like the web's `lastRemembered` (frontend/app.js:361). Writes
 // always store the CURRENT playback time at write time; a delay timer that
@@ -72,7 +80,6 @@ type PlayerState = {
   load: (episode: Episode, startAt?: number) => Promise<void>;
   toggle: () => void;
   seekTo: (seconds: number) => void;
-  skip: (delta: number) => void;
   setSpeed: (rate: number) => void;
   stop: () => void;
 };
@@ -81,20 +88,24 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   episode: null, playing: false, position: 0, speed: 1, resumeReady: false,
 
   async load(episode, startAt) {
+    const myLoad = ++loadSeq;
+
     // The episode is "loaded" from the first moment of the load. Screens key
     // their busy gate on (this episode && !resumeReady), and that must cover
     // the in-flight window too — otherwise a double-tap starts two loads.
     set({ episode, playing: false, resumeReady: false, position: startAt ?? positionOf(episode.key) });
 
-    const positions = usePositions.getState();
-    if (!positions.hydrated) await positions.hydrate();
+    await usePositions.getState().hydrate();
+    if (myLoad !== loadSeq) return;
 
-    // An explicit start time (a chapter tap on a cold screen) beats the
-    // stored resume. The finished-episode rule is the web's (app.js:311):
-    // a position within 2 s of the end restarts at 0 — treat a finished
-    // episode as one to hear again.
-    const resume = startAt ?? positionOf(episode.key);
-    const target = resume > 0 && resume < episode.duration - 2 ? resume : 0;
+    // An explicit start time (a chapter tap, a skip on a cold screen) is
+    // clamped like any other seek — the web's startEpisode-then-seekTo does
+    // the same. Only a STORED resume gets the finished-episode rule
+    // (app.js:311): a position within 2 s of the end restarts at 0.
+    const resume = positionOf(episode.key);
+    const target = startAt !== undefined
+      ? Math.min(Math.max(0, startAt), episode.duration)
+      : resume > 0 && resume < episode.duration - 2 ? resume : 0;
 
     player?.remove();
     // episode.key, not an audio_id: the record has no such field — the MP3
@@ -117,6 +128,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     );
 
     if (target > 0) await player.seekTo(target);
+    if (myLoad !== loadSeq) return;
     set({ position: target, resumeReady: true });
 
     const key = episode.key;
@@ -144,6 +156,10 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   toggle() {
+    // Self-gated like the writers: poking the player mid-restore is the same
+    // hazard whether it comes from a screen or the mini-player, and a screen
+    // that forgets its disabled prop then degrades to cosmetics, not bugs.
+    if (!get().resumeReady) return;
     const p = player;
     if (!p) return;
     // State follows via the status listener, like the web's play/pause events.
@@ -151,16 +167,13 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   seekTo(seconds) {
+    if (!get().resumeReady) return;
     // Clamp to [0, duration] like the web (app.js:325-331). Optimistic set:
     // the native seek is async and the next status event confirms it.
     const total = get().episode?.duration ?? 0;
     const target = Math.min(Math.max(0, seconds), total);
     player?.seekTo(target);
     set({ position: target });
-  },
-
-  skip(delta) {
-    get().seekTo(get().position + delta);   // seekTo floors at 0
   },
 
   setSpeed(rate) {
@@ -173,8 +186,23 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   stop() {
+    loadSeq++;   // an in-flight load must die, not resume against null
     player?.remove();
     player = null;
     set({ episode: null, playing: false, position: 0, resumeReady: false });
   },
 }));
+
+/** True while a load for THIS episode is restoring — the shared busy gate for
+ *  transports (folge, mini-player, library rows), so nobody hand-derives it. */
+export const useTransportBusy = (key: string | undefined) =>
+  usePlayer((s) => !!key && s.episode?.key === key && !s.resumeReady);
+
+/** Where an episode stands: the live position if it is the loaded one, its
+ *  remembered position otherwise (web playerTime, app.js:1721-1723) —
+ *  reactive to both stores, so hydration and forget() propagate. */
+export const useEpisodePosition = (key: string | undefined): number => {
+  const live = usePlayer((s) => (key && s.episode?.key === key ? s.position : null));
+  const stored = usePositions((s) => (key ? s.map[key] : undefined));
+  return live ?? (typeof stored === 'number' ? stored : 0);
+};

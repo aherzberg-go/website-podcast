@@ -10,6 +10,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { positionOf, usePositions } from '../positions';
 
+// Literal on purpose, not an import — it pins the persistence contract, so a
+// key rename that would strand every stored position fails a test.
 const KEY = 'url-zu-podcast:positions';
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 

@@ -51,6 +51,8 @@ jest.mock('expo-audio', () => ({
   }),
 }));
 
+// Literals on purpose, not imports — these pin the persistence contract, so a
+// key rename that would strand every stored position fails a test.
 const POSITIONS_KEY = 'url-zu-podcast:positions';
 const SPEED_KEY = 'url-zu-podcast:speed';
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -224,7 +226,7 @@ describe('setSpeed', () => {
   });
 });
 
-describe('seekTo / skip', () => {
+describe('seekTo', () => {
   it('clamps to [0, duration] and sets the position optimistically', async () => {
     await load(episode());   // duration 300
     state().seekTo(500);
@@ -233,15 +235,6 @@ describe('seekTo / skip', () => {
     state().seekTo(-7);
     expect(mockPlayers[0].seekTo).toHaveBeenCalledWith(0);
     expect(state().position).toBe(0);
-  });
-
-  it('skip is a relative seek floored at 0', async () => {
-    await load(episode());
-    state().seekTo(10);
-    state().skip(-15);
-    expect(state().position).toBe(0);
-    state().skip(30);
-    expect(state().position).toBe(30);
   });
 });
 

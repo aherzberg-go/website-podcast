@@ -52,3 +52,6 @@ export const type = {
 
 // Every tap target. 44 is the floor, not the target.
 export const hit = { min: 44, primary: 52 } as const;
+
+// One disabled look for every control (mini-player, transport, form).
+export const opacity = { disabled: 0.45 } as const;

@@ -14,12 +14,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Play, Pause } from 'lucide-react-native';
 import { api, type Chapter, type Episode } from '../../lib/api';
 import { clock, longDate } from '../../lib/format';
-import { usePlayer } from '../../lib/player';
-import { positionOf } from '../../lib/positions';
-import { color, font, radius, space } from '../../theme';
+import { SPEEDS, useEpisodePosition, usePlayer, useTransportBusy } from '../../lib/player';
+import { color, font, opacity, radius, space } from '../../theme';
 import Waveform from '../../components/Waveform';
-
-const SPEEDS = [1, 1.25, 1.5, 2] as const;
 
 export default function Folge() {
   const { key } = useLocalSearchParams<{ key: string }>();
@@ -27,18 +24,26 @@ export default function Folge() {
   const [episode, setEpisode] = useState<Episode | null>(null);
   const [tab, setTab] = useState<'kapitel' | 'text'>('kapitel');
   const [scrub, setScrub] = useState<number | null>(null);
-  const { episode: loaded, playing, position, speed, resumeReady, load, toggle, seekTo, setSpeed } = usePlayer();
+  const { episode: loaded, playing, speed, load, toggle, seekTo, setSpeed } = usePlayer();
 
-  useEffect(() => { api.episode(key).then(setEpisode); }, [key]);
-
-  const chapters = episode?.chapters ?? [];
-  const isThisOne = !!episode && loaded?.key === episode.key;
+  // A load for THIS episode is restoring its stored position: the transport
+  // is inert until resumeReady flips (the store self-gates too — this is the
+  // cosmetic half). When the episode is NOT loaded the controls stay live —
+  // they trigger the load.
+  const busy = useTransportBusy(key);
 
   // Where this screen's episode stands (web playerTime, app.js:1721-1723):
   // the live position only if it is the loaded one, the remembered one
   // otherwise — which is what a screen opened cold shows. The clock, the
   // waveform, the skips and the current chapter all read this one value.
-  const at = scrub ?? (isThisOne ? position : episode ? positionOf(episode.key) : 0);
+  // (The hook is called unconditionally — `scrub ?? hook()` would skip it.)
+  const atLive = useEpisodePosition(key);
+  const at = scrub ?? atLive;
+
+  useEffect(() => { api.episode(key).then(setEpisode); }, [key]);
+
+  const chapters = episode?.chapters ?? [];
+  const isThisOne = !!episode && loaded?.key === episode.key;
 
   // The active chapter is the last one that has started — and NONE before the
   // first one starts, like the web (currentChapter, app.js:1695-1701 → -1).
@@ -49,12 +54,6 @@ export default function Folge() {
 
   if (!episode) return null;
   const remaining = Math.max(0, episode.duration - at);
-
-  // A load for THIS episode is restoring its stored position: the player
-  // honestly reports 0 until the resume lands, so the transport is inert
-  // until resumeReady flips (same gate the position writers have). When the
-  // episode is NOT loaded the controls stay live — they trigger the load.
-  const busy = isThisOne && !resumeReady;
 
   // Every control acts on this episode, so any of them starting it is enough
   // (web seekHere, app.js:1762-1765). Seeking an episode that is not loaded
@@ -216,7 +215,7 @@ const s = StyleSheet.create({
   time: { fontFamily: 'Figtree_400Regular', fontSize: 11.5, color: color.neutral700, fontVariant: ['tabular-nums'] },
 
   transport: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s6 },
-  dim: { opacity: 0.45 },
+  dim: { opacity: opacity.disabled },
   skip: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   skipNumber: { position: 'absolute', fontFamily: 'Figtree_600SemiBold', fontSize: 8.5, color: color.neutral800, marginTop: 1 },
   play: {

@@ -24,7 +24,11 @@ type PositionsState = {
 
 // Single-flight guard: load() and initAudio() may both call hydrate before
 // the first read resolves, and they must share one read rather than letting
-// a second resolve later and clobber positions remembered in between.
+// a second resolve later and clobber positions remembered in between. The
+// three parts are each load-bearing: the hydrated early-return ends the
+// story for normal runs, the shared promise covers concurrent callers, and
+// the .finally reset is what lets a test (or a future reset path) re-hydrate
+// after setState({hydrated: false}).
 let hydration: Promise<void> | null = null;
 
 export const usePositions = create<PositionsState>()((set, get) => ({
