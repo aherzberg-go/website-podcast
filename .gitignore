@@ -9,3 +9,5 @@ Podcast reader UI mockups/
 design_handoff_podcast_reader/
 .DS_Store
 .worktrees/
+# Throwaway Expo spike (background audio + lock screen). Not source.
+spikes/
