@@ -86,6 +86,12 @@ throwaway spikes, both deleted or deletable, with the results in their plans:
 orientation for that work — but it predates both spikes and still describes
 them as pending, so read the two plans above for what is actually settled.
 
+Signing in to the **deployed** backend is the remaining open question, and it is
+research rather than a blocker: the app talks to a laptop on the LAN today. See
+`docs/superpowers/specs/2026-08-15-mobile-auth-handoff.md` for the question and
+`docs/superpowers/specs/2026-08-15-mobile-auth-recommendation.md` for the
+answer.
+
 **One rule from Spike 2 that whoever builds the mobile player must not lose:
 gate the position *writer*, not just the resume.** On the web, reading the
 stored position is instant, so `startEpisode` can seek before anything else
@@ -102,6 +108,34 @@ uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
 ```
 
 No linter or formatter is configured.
+
+## Where to write things down
+
+Everything above is an index into `docs/`. When you produce a document, it goes
+in one of these, named `YYYY-MM-DD-<topic>.md`:
+
+- **`docs/superpowers/specs/`** — the thinking *before* the work: designs,
+  briefs, handoffs, research answers. A spec may go stale; say so in it rather
+  than silently leaving it wrong.
+- **`docs/superpowers/plans/`** — implementation plans, task by task. **A
+  spike's verdict belongs in its own plan**, written back into the same file
+  (title marked passed/closed, checklist ticked, a Findings section), so the
+  question and its answer stay in one place.
+- **`docs/superpowers/reports/`** — what actually happened when it diverged
+  from the plan.
+- **`implementation-notes.md`** — cross-cutting lessons learned from code that
+  now exists, not from work still being planned.
+- **This file** — the index, plus any rule a future agent must not miss. If
+  losing a finding would cost real money or silently break something for the
+  user, it belongs here too, not only in the plan.
+
+**A document that exists only in your working tree is invisible to every other
+agent — commit it.** Isolated worktrees and fresh clones start from what is
+committed, so an uncommitted plan cannot be read by whoever picks the work up
+next; it is also one `git clean` away from gone. This was learned the hard way:
+the whole 2026-08-15 mobile effort sat untracked across three agents' sessions,
+including one plan whose committed-looking copy still said its findings were
+pending.
 
 Note: the sections below were written before implementation. Where they
 disagree with the code, the code and `implementation-notes.md` are current —
