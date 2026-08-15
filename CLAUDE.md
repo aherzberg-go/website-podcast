@@ -70,6 +70,37 @@ Step 5, `docs/superpowers/plans/2026-08-09-step-6-mobile.md` for the mobile
 shell (Step 6, landed 2026-08-09), and `implementation-notes.md` for what was
 learned while building them.
 
+**A native Expo/React Native app is the next step, and both of its risky
+assumptions are now proven** (2026-08-15). Nothing is built yet — these were
+throwaway spikes, both deleted or deletable, with the results in their plans:
+
+- `docs/superpowers/plans/2026-08-15-spike-1-background-audio.md` — `expo-audio`
+  does give background playback and working lock-screen controls on a real
+  iPhone, streaming from this project's own `/audio/{key}`. That was the whole
+  reason Expo was chosen over a PWA, so it was tested first.
+- `docs/superpowers/plans/2026-08-15-spike-2-async-storage.md` — `AsyncStorage`
+  holds playback position and speed, including across a full app kill and a
+  pause pressed on the lock screen.
+
+`docs/superpowers/specs/2026-08-15-expo-mobile-transition-brief.md` is the
+orientation for that work — but it predates both spikes and still describes
+them as pending, so read the two plans above for what is actually settled.
+
+Signing in to the **deployed** backend is the remaining open question, and it is
+research rather than a blocker: the app talks to a laptop on the LAN today. See
+`docs/superpowers/specs/2026-08-15-mobile-auth-handoff.md` for the question and
+`docs/superpowers/specs/2026-08-15-mobile-auth-recommendation.md` for the
+answer.
+
+**One rule from Spike 2 that whoever builds the mobile player must not lose:
+gate the position *writer*, not just the resume.** On the web, reading the
+stored position is instant, so `startEpisode` can seek before anything else
+happens. On the phone the read is a promise, and while it is in flight the
+player honestly reports `currentTime = 0`. An ungated "remember where we are"
+writer fires in that window and saves that `0` over the position it is about
+to restore — silently erasing how far the listener got. Both the throttled
+write and the write-on-pause need the same gate the play button has.
+
 ```bash
 uv sync                                        # install
 uv run pytest                                  # 292 tests, no network access
@@ -77,6 +108,34 @@ uv run uvicorn backend.main:app --port 8000    # run, then open localhost:8000
 ```
 
 No linter or formatter is configured.
+
+## Where to write things down
+
+Everything above is an index into `docs/`. When you produce a document, it goes
+in one of these, named `YYYY-MM-DD-<topic>.md`:
+
+- **`docs/superpowers/specs/`** — the thinking *before* the work: designs,
+  briefs, handoffs, research answers. A spec may go stale; say so in it rather
+  than silently leaving it wrong.
+- **`docs/superpowers/plans/`** — implementation plans, task by task. **A
+  spike's verdict belongs in its own plan**, written back into the same file
+  (title marked passed/closed, checklist ticked, a Findings section), so the
+  question and its answer stay in one place.
+- **`docs/superpowers/reports/`** — what actually happened when it diverged
+  from the plan.
+- **`implementation-notes.md`** — cross-cutting lessons learned from code that
+  now exists, not from work still being planned.
+- **This file** — the index, plus any rule a future agent must not miss. If
+  losing a finding would cost real money or silently break something for the
+  user, it belongs here too, not only in the plan.
+
+**A document that exists only in your working tree is invisible to every other
+agent — commit it.** Isolated worktrees and fresh clones start from what is
+committed, so an uncommitted plan cannot be read by whoever picks the work up
+next; it is also one `git clean` away from gone. This was learned the hard way:
+the whole 2026-08-15 mobile effort sat untracked across three agents' sessions,
+including one plan whose committed-looking copy still said its findings were
+pending.
 
 Note: the sections below were written before implementation. Where they
 disagree with the code, the code and `implementation-notes.md` are current —
