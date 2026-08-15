@@ -1510,8 +1510,13 @@ function episodeRow(episode) {
 
   const main = el('div', 'ep-main');
   main.append(el('div', 'ep-title', episode.title || episode.host || 'Ohne Titel'));
+  // The style, not the host: which narration this is decides whether the row is
+  // worth opening, and the host is a click away on the player's title line. It
+  // is stated on every row rather than only on the unusual ones, so the line
+  // has one shape and "Ausführlich" is never merely the absence of a word.
   const meta = el('div', 'ep-meta',
-    [episode.host, shortDate(episode.created), episode.voice].filter(Boolean).join(' · '));
+    [personaLabel(personaOf(episode)), shortDate(episode.created), episode.voice]
+      .filter(Boolean).join(' · '));
   // Below 720px the duration column and the language tag are both dropped and
   // app.css appends these to the meta line instead, so neither is lost in the
   // narrower layout — and each is written once, so the tag and the text cannot
@@ -1521,14 +1526,9 @@ function episodeRow(episode) {
   main.append(meta);
   row.append(main);
 
-  // Its own class as well as the design system's: the breakpoint hides this one
-  // tag and must not catch the style tag below, which has nowhere else to go.
+  // Its own class as well as the design system's, so the breakpoint can hide
+  // this one tag by name.
   row.append(el('span', `tag ep-lang ${language.tag}`, language.name));
-  // Only the styles that are not the ordinary one. Tagging every row with
-  // "Ausführlich" would say nothing and cost a column's worth of width.
-  if (personaOf(episode) !== 'voll') {
-    row.append(el('span', 'tag tag-neutral', personaLabel(personaOf(episode))));
-  }
   row.append(el('span', 'ep-dur', length));
 
   // The canvas shows no delete control, so it stays quiet: a ghost button, and

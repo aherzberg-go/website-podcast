@@ -589,8 +589,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
      Both figures come back from the attributes the row already sets, so nothing
      is lost. One ::after for both, because an element has only one — the second
      rule is the more specific of the two and wins where a language is known.
-     The style tag stays: it is the only thing telling a Kurzfassung apart from
-     the full narration of the same article, and both rows carry the same title. */
+     The style needs no tag on either side: it opens the meta line, which is
+     what tells a Kurzfassung from the full narration of the same article. */
   .ep-dur, .ep .ep-lang { display: none; }
   .ep-meta[data-dur]::after { content: " · " attr(data-dur); }
   .ep-meta[data-dur][data-lang]::after { content: " · " attr(data-dur) " · " attr(data-lang); }
