@@ -14,11 +14,17 @@ Project `go-de-internal-aherzberg`, region `europe-west4`, sign-in with a
 ./deploy.sh
 ```
 
-It asks for the project id and the address that may sign in, then does
-everything below: APIs, service account, the four roles, the bucket, the
+It does everything below: APIs, service account, the four roles, the bucket, the
 Firestore check, the deploy, IAP, and a read-back of the settings that fail
 silently. It is safe to re-run — every step checks before it creates — so it is
 also the redeploy path.
+
+It asks as little as it can. The project defaults to whatever `gcloud` is
+already pointed at, so Enter accepts it. For IAP it first looks up who already
+has access: if somebody does, it lists them and asks only whether to add another
+address — Enter leaves the grants alone. Only on a service nobody can reach yet
+is an address required, because otherwise the deploy finishes with a site no one
+can open.
 
 The one thing it will not do is create a Firestore database. A project gets one
 free-tier database, it goes to whichever was created first, and its region is

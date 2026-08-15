@@ -16,15 +16,61 @@ SA_NAME="podcast-run"
 BUCKET_SUFFIX="podcast"
 MEMORY="1Gi"
 
-read -rp "Google Cloud project id: " PROJECT_ID
-read -rp "Email address to grant access via IAP: " IAP_USER
+# An expired token still shows as an ACTIVE account, so listing accounts proves
+# nothing — that check passed happily while every call underneath it failed with
+# "Reauthentication failed". Minting a token is the only thing that actually
+# exercises the session, and this org's reauth policy expires them regularly.
+if ! gcloud auth print-access-token >/dev/null 2>&1; then
+  echo "==> No usable gcloud session — signing in"
+  gcloud auth login
+fi
+
+# Whatever gcloud is already pointed at, offered as the default. Enter accepts.
+DEFAULT_PROJECT=$(gcloud config get-value project 2>/dev/null || true)
+[ "$DEFAULT_PROJECT" = "(unset)" ] && DEFAULT_PROJECT=""
+
+if [ -n "$DEFAULT_PROJECT" ]; then
+  read -rp "Google Cloud project id [$DEFAULT_PROJECT]: " PROJECT_ID || true
+  PROJECT_ID="${PROJECT_ID:-$DEFAULT_PROJECT}"
+else
+  read -rp "Google Cloud project id: " PROJECT_ID || true
+fi
+
+if [ -z "$PROJECT_ID" ]; then
+  echo "No project id given. Nothing to deploy to."
+  exit 1
+fi
 
 echo "==> Using project $PROJECT_ID"
 gcloud config set project "$PROJECT_ID"
 
-if ! gcloud auth list --filter=status:ACTIVE --format='value(account)' | grep -q .; then
-  echo "==> No active gcloud session — signing in"
-  gcloud auth login
+# Who may already sign in. Asked here rather than after the deploy so that every
+# question comes before the long-running part — but only asked at all when there
+# is something to decide. On a first run the service does not exist yet and this
+# simply comes back empty.
+echo "==> Checking who has IAP access"
+EXISTING_IAP=$(gcloud beta iap web get-iam-policy \
+  --resource-type=cloud-run --service="$SERVICE" --region="$REGION" \
+  --flatten="bindings[].members" \
+  --filter="bindings.role:roles/iap.httpsResourceAccessor" \
+  --format="value(bindings.members)" 2>/dev/null || true)
+
+IAP_USER=""
+if [ -n "$EXISTING_IAP" ]; then
+  echo "    Already granted:"
+  echo "$EXISTING_IAP" | sed 's/^/      /'
+  read -rp "    Grant another address too? (Enter = leave as is): " IAP_USER || true
+else
+  echo "    Nobody yet."
+  while [ -z "$IAP_USER" ]; do
+    # `|| true` would spin forever on EOF — no stdin means no answer is coming.
+    if ! read -rp "    Email address to grant access via IAP: " IAP_USER; then
+      echo ""
+      echo "    No input. Nobody would be able to open the site — stopping."
+      exit 1
+    fi
+    [ -z "$IAP_USER" ] && echo "    Required — without it nobody can open the site."
+  done
 fi
 
 echo "==> Enabling required APIs"
@@ -136,10 +182,14 @@ gcloud run services add-iam-policy-binding "$SERVICE" \
   --member="serviceAccount:service-$NUM@gcp-sa-iap.iam.gserviceaccount.com" \
   --role=roles/run.invoker --quiet >/dev/null
 
-echo "==> Granting $IAP_USER access via IAP"
-gcloud beta iap web add-iam-policy-binding \
-  --resource-type=cloud-run --service="$SERVICE" --region="$REGION" \
-  --member="user:$IAP_USER" --role=roles/iap.httpsResourceAccessor --quiet >/dev/null
+if [ -n "$IAP_USER" ]; then
+  echo "==> Granting $IAP_USER access via IAP"
+  gcloud beta iap web add-iam-policy-binding \
+    --resource-type=cloud-run --service="$SERVICE" --region="$REGION" \
+    --member="user:$IAP_USER" --role=roles/iap.httpsResourceAccessor --quiet >/dev/null
+else
+  echo "==> IAP access unchanged"
+fi
 
 echo "==> Confirming the settings that fail silently"
 # Read back rather than trust the deploy: a throttled revision gives no error,
@@ -168,7 +218,11 @@ URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value
 
 echo ""
 echo "Done. Service URL: $URL"
-echo "Open it and sign in as $IAP_USER."
+if [ -n "$IAP_USER" ]; then
+  echo "Open it and sign in as $IAP_USER."
+else
+  echo "Open it and sign in with an address that already has access."
+fi
 echo ""
 echo "Episodes now live in gs://$BUCKET and Firestore ($DB_LOCATION), so they"
 echo "survive the container. Confirm that once: make an episode, force a new"
