@@ -65,7 +65,24 @@ power-management behaviour on real hardware is the thing being tested.
       AVPlayer is fussier about Range requests than a browser, and the backend
       has only ever been tested against browsers.
 
-## Findings so far — simulator run, 2026-08-15
+## Verdict: passed, 2026-08-15
+
+**The whole checklist was confirmed by hand on the owner's iPhone.** Playback
+survives locking and long backgrounding, the lock screen shows title, artist and
+artwork with working play/pause and seek, and a pause from the lock screen is
+reflected in the app when it is reopened — against this project's own backend,
+not just a public URL.
+
+So the assumption Expo was chosen on holds: `expo-audio` gives us background
+playback and lock-screen controls, with no friction worth designing around.
+Nothing about the mobile app's architecture has to bend to accommodate it, and
+`react-native-track-player` stays unneeded.
+
+The two settings that carry this are `interruptionMode: 'doNotMix'` and the
+`enableBackgroundPlayback` plugin flag; both must survive into the real app.
+Artwork is still set once and never re-pushed — see the crash note above.
+
+## Simulator run, earlier the same day
 
 Everything that does not need real hardware has been checked and passed.
 
