@@ -1,8 +1,17 @@
-# Spike 2 — `AsyncStorage` for position + speed (Expo)
+# Spike 2 — `AsyncStorage` for position + speed (Expo) — **passed, closed**
 
-Answers one question: **does reading/writing playback position and speed
+Answered one question: **does reading/writing playback position and speed
 through `AsyncStorage`'s promise-based API actually behave the way the web
 app's synchronous `localStorage` code assumes, once you port it faithfully?**
+
+**It does**, with one guard the web app does not need (see Findings). Confirmed
+on the simulator and then on the owner's iPhone on 2026-08-15: position and
+speed survive a full app kill, positions stay per-episode, unreadable data
+degrades instead of crashing, and a pause pressed **on the lock screen** is
+still saved after iOS suspends the app.
+
+Consequence: no third-party storage library is needed, and nothing about the
+mobile app's architecture has to bend around persistence.
 Per the transition brief
 (`../specs/2026-08-15-expo-mobile-transition-brief.md`), this is "small, low
 risk, can happen any time" — it doesn't gate Spike 1 or the navigation shell,
@@ -170,14 +179,20 @@ verdict", and the same line applies here.
 - [x] Positions are stored per episode: switching to the second episode showed
       `0:00` and "nichts gespeichert" while the first kept its 1:04.
 
-**Only settleable on the physical device — still open, for the owner:**
+**Only settleable on the physical device — confirmed by the owner on the
+iPhone, 2026-08-15:**
 
-- [ ] Pausing from the **lock screen**, then locking the phone and waiting
+- [x] Pausing from the **lock screen**, then locking the phone and waiting
       (not just a quick tap) before reopening the app: the position written at
       that pause survived — i.e. the async write wasn't silently dropped by
       iOS suspending the process shortly after backgrounding. This is the one
       check that can't be reasoned about from the JS alone, and the simulator's
-      Now Playing card is a stub, so it cannot stand in.
+      Now Playing card is a stub, so it could not stand in.
+
+      **This is the result that makes the design safe.** The write on pause is
+      a fire-and-forget promise; had iOS suspended the app before it landed,
+      every lock-screen pause would have lost the listener's place — the most
+      common way this app will actually be paused. It does land.
 
 ## Findings
 
@@ -222,20 +237,21 @@ present as "resume just doesn't work sometimes."
   `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8` fixes it. This will bite again on the
   real app's first prebuild, and the error names nothing relevant.
 
-**Two observations flagged for the device run, not conclusions:**
+**Two observations that were flagged for the device run, and how they came out:**
 
-- The system log shows `Setting nowPlayingInfo artwork` firing repeatedly —
+- The system log showed `Setting nowPlayingInfo artwork` firing repeatedly —
   on load, and again on playback-state changes — even though
-  `setActiveForLockScreen` is called exactly once per loaded source. If
-  `expo-audio` is re-pushing artwork internally on state change, then "call it
-  once" may not be sufficient protection against
+  `setActiveForLockScreen` is called exactly once per loaded source, suggesting
+  `expo-audio` re-pushes artwork internally. That is the pattern behind
   [expo#44496](https://github.com/expo/expo/issues/44496), which Spike 1
-  identified as a crash risk. Nothing crashed in the simulator over several
-  minutes. Worth watching on hardware.
+  identified as a crash risk. **Nothing crashed, on simulator or device.** So
+  the risk is not disproved but is not triggered by this usage either; the real
+  app should still avoid deliberately re-pushing artwork (e.g. per chapter),
+  which was Spike 1's original advice.
 - A LogBox warning banner ("Open debugger to view warnings") appeared once
-  during the first run and did not recur after relaunch. It produced no entry
-  in the Metro output or the device syslog, so **it remains unidentified** —
-  noted rather than explained.
+  during the first simulator run, did not recur after relaunch, and produced no
+  entry in the Metro output or the device syslog. **It remains unidentified**
+  and did not reappear on the device — noted rather than explained.
 
 ## Where the spike app lives
 
