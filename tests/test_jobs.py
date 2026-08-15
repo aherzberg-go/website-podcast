@@ -279,6 +279,40 @@ def test_a_fully_cached_run_makes_no_api_calls(stub_pipeline):
     assert stub_pipeline["synth"] == 1
 
 
+def test_a_job_queued_behind_an_identical_one_does_not_buy_it_again(
+    monkeypatch, stub_pipeline
+):
+    # Two submissions of one article share an episode key, and the second waits
+    # out the first at the synthesis gate. The store is empty when it looks on
+    # the way in and full by the time it is let through — asking only once buys
+    # the whole episode a second time, silently when the estimate is small
+    # enough to be approved without a dialog.
+    inside = threading.Event()
+    release = threading.Event()
+    counting_synth = jobs.tts_agent.synthesize_all
+
+    def gated_synth(*args, **kwargs):
+        inside.set()
+        release.wait(5)
+        return counting_synth(*args, **kwargs)
+
+    monkeypatch.setattr(jobs.tts_agent, "synthesize_all", gated_synth)
+
+    first, second = jobs.create(), jobs.create()
+    leader = run_in_thread(first, "https://example.com/a")
+    assert inside.wait(5)
+    follower = run_in_thread(second, "https://example.com/a")
+    time.sleep(0.2)  # long enough to be waiting on the gate, not still fetching
+
+    release.set()
+    leader.join(5)
+    follower.join(5)
+
+    assert stub_pipeline["synth"] == 1
+    assert second.state == "done"
+    assert second.audio_id == first.audio_id
+
+
 def test_retrieval_failure_ends_in_error_state(monkeypatch):
     def failing_fetch(url, language="de", persona="voll"):
         raise errors.PipelineError(errors.RETRIEVAL_FAILED)

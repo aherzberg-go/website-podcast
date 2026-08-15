@@ -441,6 +441,17 @@ def _approved(job: Job) -> bool:
     return True
 
 
+def _stored(audio_id: str) -> store.Episode | None:
+    """The finished episode under this key, or None when there is not a whole one.
+
+    is_complete, not has_audio: a stored episode is both halves, and what counts
+    as complete is the store's business. See store.is_complete.
+    """
+    if not store.is_complete(audio_id):
+        return None
+    return store.load_meta(audio_id)
+
+
 def run(
     job: Job,
     url: str,
@@ -496,34 +507,35 @@ def run(
         if parsed.title:  # the article's own title beats the URL slug
             job.title = parsed.title
 
-        # Refused, not offered for approval: a click could only ever end in an
-        # error card. The article costs the text step and nothing more.
-        #
-        # longest_seconds, not estimate_seconds: what is being protected is
-        # container memory, so the question is the worst this could turn into,
-        # not what it will probably be.
-        worst_case = pricing.longest_seconds(job.words)
-        if worst_case > config.MAX_EPISODE_SECONDS:
-            logger.warning(
-                "Refusing %d words (up to ~%.0f min), ceiling is %.0f min",
-                job.words,
-                worst_case / 60,
-                config.MAX_EPISODE_SECONDS / 60,
-            )
-            raise errors.PipelineError(errors.TOO_LONG)
-
         # The only figure that exists before an Episode does. Everything
         # below replaces it with the measured one.
         job.cost_eur = pricing.estimated_total_eur(job.words, job.chars)
         job.synthesis_eur = pricing.synthesis_estimate_eur(job.words, job.chars)
 
         audio_id = store.audio_key(url, voice, language, persona)
-        # is_complete, not has_audio: a stored episode is both halves, and
-        # what counts as complete is the store's business. See
-        # store.is_complete.
-        if not force and store.is_complete(audio_id):
-            episode = store.load_meta(audio_id)
-        else:
+        episode = None if force else _stored(audio_id)
+        if episode is None:
+            # Refused, not offered for approval: a click could only ever end in
+            # an error card. The article costs the text step and nothing more.
+            #
+            # Here rather than above the store lookup: what the ceiling protects
+            # is the memory synthesis needs, and an episode already on disk
+            # synthesizes nothing — refusing it would answer a finished article
+            # that costs nothing with an error card.
+            #
+            # longest_seconds, not estimate_seconds: what is being protected is
+            # container memory, so the question is the worst this could turn
+            # into, not what it will probably be.
+            worst_case = pricing.longest_seconds(job.words)
+            if worst_case > config.MAX_EPISODE_SECONDS:
+                logger.warning(
+                    "Refusing %d words (up to ~%.0f min), ceiling is %.0f min",
+                    job.words,
+                    worst_case / 60,
+                    config.MAX_EPISODE_SECONDS / 60,
+                )
+                raise errors.PipelineError(errors.TOO_LONG)
+
             # Nothing to approve when the audio already exists — a click would
             # spend nothing, and asking anyway would train the habit of clicking
             # through without reading. Hence inside this branch, not above it.
@@ -537,7 +549,14 @@ def run(
             # which must leave every later job waiting forever on a job that is
             # gone.
             try:
-                episode = _synthesize_and_store(job, parsed, audio_id)
+                # Asked again on this side of the gate, because the answer can
+                # have changed while this job queued: two submissions of one
+                # article share an audio_id, and the one that went first has by
+                # now stored the episode and cleared the chunk scratch they
+                # share. Synthesizing anyway would buy the whole thing twice.
+                episode = None if force else _stored(audio_id)
+                if episode is None:
+                    episode = _synthesize_and_store(job, parsed, audio_id)
             finally:
                 _pipeline.release()
         # One reconcile for both paths: the Episode is the source of truth

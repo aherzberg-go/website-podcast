@@ -282,14 +282,29 @@ function setSpeed(rate) {
   audio.playbackRate = rate;
 }
 
+/* Whether <audio> already holds this episode's current file. Anything else has
+   to be fetched again, and the key alone cannot say so: an element that failed
+   its last load will never play what it is holding, and "Neu synthetisieren"
+   writes a new file under the same key. `created` is the field that moves. */
+function alreadyLoaded(episode) {
+  return nowPlaying.key === episode.key
+      && !audio.error
+      && Boolean(nowPlaying.episode)
+      && nowPlaying.episode.created === episode.created;
+}
+
 /* Load an episode and start it, resuming where it was left. */
 function startEpisode(episode) {
   $('#audio-error').hidden = true;
   playbar.hidden = true;
-  if (nowPlaying.key !== episode.key) {
+  if (!alreadyLoaded(episode)) {
     nowPlaying.key = episode.key;
     nowPlaying.episode = episode;
     audio.src = `/audio/${episode.key}`;
+    // Said out loud, because the src string is unchanged when the file behind
+    // it has just been re-bought: an element left holding the old media or the
+    // old failure would otherwise keep both.
+    audio.load();
     const resume = positionOf(episode.key);
     // A position at the very end would restart at the end; treat a finished
     // episode as one to hear again.
@@ -530,8 +545,24 @@ function drawPrefsLine() {
     [voice, languageTag(language).name, personaLabel(persona)].filter(Boolean).join(' · ');
 }
 
+/* The other side of the approval dialog's "nicht mehr fragen" box. Read from
+   localStorage each time the sheet opens rather than remembered here, because
+   the dialog writes the same value and the two must not drift apart. */
+const askAlways = $('#ask-always');
+
+function drawAskLine() {
+  $('#ask-threshold').textContent = euro(MUTE_BELOW);
+  askAlways.checked = askAbove() === 0;
+}
+
+askAlways.addEventListener('change', () => {
+  if (askAlways.checked) localStorage.removeItem(THRESHOLD_KEY);
+  else localStorage.setItem(THRESHOLD_KEY, String(MUTE_BELOW));
+});
+
 function openPrefs() {
   prefsSheet.hidden = false;
+  drawAskLine();
   $('#prefs').setAttribute('aria-expanded', 'true');
   // The chosen option of the first field, not "Fertig": the fields are what the
   // sheet is for. The design system draws the ring only for :focus-visible, so a
@@ -607,6 +638,13 @@ async function start(url, voice, language, persona, force = false) {
 
   showFormError('');
   box.classList.remove('is-error');
+  // Asked before anything is started: offline the request cannot succeed, and
+  // saying so here beats a job card that exists only to report a failure.
+  if (navigator.onLine === false) {
+    showFormError('Keine Internetverbindung.');
+    box.classList.add('is-error');
+    return;
+  }
   setBusy(true);
   renderJob({ state: 'pending', progress: 0 });
 
@@ -663,14 +701,27 @@ function release() {
 }
 
 async function poll() {
-  if (!currentJobId) return;
+  // Held for the whole call rather than read again after each await: the
+  // interval keeps firing while a slow request is in flight, so two polls of
+  // the same job can overtake each other, and the one that arrives after the
+  // job has been let go must not draw a card nothing will ever update or arm a
+  // timer nothing will ever stop.
+  const jobId = currentJobId;
+  if (!jobId) return;
   let job;
   try {
-    const response = await fetch(`/status/${currentJobId}`);
+    const response = await fetch(`/status/${jobId}`);
+    if (jobId !== currentJobId) return;
     if (response.status === 404) {
-      // The server restarted, or this job predates it. Nothing to reattach to.
+      // The server restarted, or this job predates it: the jobs it was holding
+      // went with it. The run cannot be followed any further — but it may well
+      // have finished first, so the card says what happened instead of simply
+      // disappearing along with it.
       release();
-      clearCard();
+      renderJob({
+        state: 'error', error_kind: 'gone', progress: 0,
+        error: 'The server does not know this job.',
+      });
       return;
     }
     if (!response.ok) {
@@ -678,6 +729,7 @@ async function poll() {
       // job. Without this the body below would parse as a snapshot with no
       // `state`, renderJob would fall through to the running card, and the
       // poll would never stop — a spinner with no way out but a reload.
+      //
       release();
       renderJob({
         state: 'error', error_kind: 'server', progress: 0,
@@ -686,7 +738,12 @@ async function poll() {
       return;
     }
     job = await response.json();
+    if (jobId !== currentJobId) return;
   } catch (err) {
+    if (jobId !== currentJobId) return;
+    // The request never reached the server. The job may well run on and finish
+    // there — the card says to look in the library — but this page stops
+    // following it rather than keeping a handle nothing on screen can use.
     release();
     renderJob({ state: 'error', error: OFFLINE, error_kind: 'offline', progress: 0 });
     return;
@@ -710,7 +767,12 @@ async function poll() {
 /* A job survives a reload server-side; reattach instead of losing it. */
 function restoreJob() {
   const saved = sessionStorage.getItem(JOB_KEY);
-  if (saved) { setBusy(true); attach(saved); }
+  if (!saved) return;
+  setBusy(true);
+  // The card the first poll replaces a moment later, so the page never comes
+  // back with the form disabled and nothing on screen saying why.
+  renderJob({ state: 'pending', progress: 0 });
+  attach(saved);
 }
 
 /* ---------- approving the spend ------------------------------------------ */
@@ -779,9 +841,9 @@ async function answer(proceed) {
   setPollRate(POLL_MS);
   try {
     await postJson(`/confirm/${jobId}`, { proceed });
-  } catch (err) {
-    // A 409 means the job moved on by itself — it timed out, or another tab
-    // answered first. Either way the poll is about to say so.
+  } catch {
+    // Either the job moved on by itself — it timed out, or another tab answered
+    // first — or the answer never left the browser. The poll says which.
   }
 }
 
@@ -878,7 +940,7 @@ async function renderArticle(job) {
 
 /* ---------- the job card ------------------------------------------------- */
 
-const CONCURRENCY = 4;   // config.TTS_CONCURRENCY — four chunks at a time
+const CONCURRENCY = 8;   // config.TTS_CONCURRENCY — eight chunks at a time
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -943,6 +1005,10 @@ function fetchLine(job) {
    the handler outlives only them and not the whole payload. */
 function restartHandler(job) {
   const { url, voice, language, persona } = job;
+  // Never `force`: a retry here must not be able to buy an episode a second
+  // time, and the backend skips the "already stored" check for a forced run. So
+  // retrying a failed re-synthesis hands back the stored episode instead of
+  // resuming — "Neu synthetisieren" in the player is the way to buy a new take.
   return () => start(url || undefined, voice || undefined, language || undefined,
                      persona || undefined);
 }
@@ -1001,7 +1067,9 @@ function renderRunning(job) {
       'Startet von selbst, sobald der laufende Artikel fertig ist'));
   } else {
     foot.append(el('span', null, job.has_text ? fetchLine(job) : 'Abruf läuft'));
-    foot.append(el('span', null, 'Vier Chunks gleichzeitig'));
+    // CONCURRENCY, written out: the strip above marks that many pills as in
+    // flight, and the two have to be the same number.
+    foot.append(el('span', null, 'Acht Chunks gleichzeitig'));
     if (job.cost_eur) foot.append(el('span', null, `geschätzt ${euro(job.cost_eur)}`));
   }
   card.append(foot);
@@ -1111,6 +1179,7 @@ function clearCard() {
 
 function clearJob() {
   clearCard();
+  sessionStorage.removeItem(JOB_KEY);
   $('#article').hidden = true;
   articleJobId = null;
   shownText = null;
@@ -1171,9 +1240,10 @@ function renderDone(job) {
 // data rather than as branches in the renderer: `blamesUrl` marks the field
 // red, `clearsUrl` empties it, `copy` adds the clipboard button. See 3b.
 //
-// All but the last two kinds come from backend/errors.py via jobs._ERROR_KINDS.
-// `offline` is the frontend's own: the server never answered, so it never
-// named a kind.
+// The first five kinds come from backend/errors.py via jobs._ERROR_KINDS. The
+// last three are the frontend's own, because in none of them did the server
+// name a kind: `offline` never reached it, `gone` reached a server that no
+// longer knows the job, and `server` got a status instead of a snapshot.
 const ERRORS = {
   retrieval: {
     tag: 'Abruf fehlgeschlagen',
@@ -1225,15 +1295,39 @@ const ERRORS = {
         + `${euro(job.cost_eur * job.chunks_done / job.chunks_total)} bereits verbraucht`
       : ''),
   },
+  // A dropped network and a server that is simply not running both arrive here,
+  // and so does a Start that never left the browser, so the wording has to hold
+  // with a job behind it and without one. The middle sentence is the promise
+  // the `online` listener keeps; the last is how you tell the two causes apart,
+  // since a dead server produces no such event and the card just stays.
   offline: {
     tag: 'Server nicht erreichbar',
-    hint: 'Der lokale Server antwortet nicht. Läuft uvicorn noch?',
+    hint: 'Keine Verbindung zum Server. Ein Auftrag, der dort noch lief, läuft '
+        + 'weiter und wird weiter bezahlt — diese Seite verfolgt ihn aber nicht '
+        + 'mehr. Schau nachher in der Bibliothek nach, sonst dieselbe URL noch '
+        + 'einmal starten: fertige Chunks bleiben im Cache.',
     dismiss: 'Verwerfen',
+  },
+  // Not a failed job: the server simply no longer knows this one, which is what
+  // a restart looks like from here. noRetry, because this snapshot is the
+  // page's own and carries no url, voice, language or persona — the button
+  // could only fall back to the form, which after a reload is empty. The hint
+  // says what to do instead, since starting the article again really is cheap.
+  gone: {
+    tag: 'Auftrag nicht mehr bekannt',
+    hint: 'Der Server wurde neu gestartet und verfolgt diesen Lauf nicht mehr. '
+        + 'Schau in der Bibliothek nach — wenn die Folge noch fertig geworden '
+        + 'ist, liegt sie dort. Sonst dieselbe URL noch einmal starten: fertige '
+        + 'Chunks bleiben im Cache und werden übersprungen.',
+    dismiss: 'Verwerfen',
+    noRetry: true,
   },
   server: {
     tag: 'Server-Fehler',
-    hint: 'Der Server hat den Auftrag nicht beantwortet. Die Ursache steht im '
-        + 'Terminal, in dem uvicorn läuft.',
+    hint: 'Der Server hat mehrmals hintereinander mit einem Fehler geantwortet. '
+        + 'Ein Lauf, der schon begonnen hat, läuft dort weiter — ein Neuladen '
+        + 'der Seite nimmt ihn wieder auf. Bleibt es dabei, steht die Ursache '
+        + 'im Log des Servers.',
     dismiss: 'Verwerfen',
   },
 };
@@ -1272,7 +1366,8 @@ function renderError(job) {
       resuming ? 'btn btn-primary' : `btn btn-${spec.copy ? 'ghost' : 'secondary'}`,
       resuming ? `Ab Chunk ${job.chunks_done + 1} fortsetzen` : 'Erneut versuchen');
     // `offline` and `server` cards have no job behind them, so restartHandler
-    // falls back to the box for them.
+    // falls back to the box for them — and starts unforced, because the job
+    // this page lost sight of may still be running and paying for itself.
     retry.addEventListener('click', restartHandler(job));
     actions.append(retry);
   }
@@ -1401,12 +1496,16 @@ function episodeRow(episode) {
   const row = el('div', 'ep');
   row.dataset.key = episode.key;
   const length = clock(episode.duration);
+  const language = languageTag(episode.language);
 
   const play = el('button', 'btn btn-secondary', '▶');
   play.setAttribute('aria-label', `„${episode.title}“ abspielen`);
   play.addEventListener('click', (event) => {
     event.stopPropagation();          // the row itself opens the player
-    if (nowPlaying.key === episode.key) togglePlay();
+    // Not `nowPlaying.key === episode.key`: toggling an element that failed its
+    // last load, or that is holding the file a re-synthesis has replaced, is a
+    // button that does nothing at all.
+    if (alreadyLoaded(episode)) togglePlay();
     else startEpisode(episode);       // the list record has no text; a row needs none
   });
   row.append(play);
@@ -1415,14 +1514,18 @@ function episodeRow(episode) {
   main.append(el('div', 'ep-title', episode.title || episode.host || 'Ohne Titel'));
   const meta = el('div', 'ep-meta',
     [episode.host, shortDate(episode.created), episode.voice].filter(Boolean).join(' · '));
-  // Below 720px the duration column is dropped and app.css appends this to the
-  // meta line instead, so the figure survives the narrower layout.
+  // Below 720px the duration column and the language tag are both dropped and
+  // app.css appends these to the meta line instead, so neither is lost in the
+  // narrower layout — and each is written once, so the tag and the text cannot
+  // come out saying different things.
   meta.dataset.dur = length;
+  if (language.name) meta.dataset.lang = language.name;
   main.append(meta);
   row.append(main);
 
-  const language = languageTag(episode.language);
-  row.append(el('span', `tag ${language.tag}`, language.name));
+  // Its own class as well as the design system's: the breakpoint hides this one
+  // tag and must not catch the style tag below, which has nowhere else to go.
+  row.append(el('span', `tag ep-lang ${language.tag}`, language.name));
   // Only the styles that are not the ordinary one. Tagging every row with
   // "Ausführlich" would say nothing and cost a column's worth of width.
   if (personaOf(episode) !== 'voll') {
@@ -1654,12 +1757,12 @@ function updatePlayer() {
    Seeking an episode that is not loaded means loading it — a click on a chapter
    is a request to hear that chapter. */
 function playThisOne() {
-  if (nowPlaying.key !== playerKey) startEpisode(playerEpisode);
+  if (!alreadyLoaded(playerEpisode)) startEpisode(playerEpisode);
   else togglePlay();
 }
 
 function seekHere(seconds) {
-  if (nowPlaying.key !== playerKey) startEpisode(playerEpisode);
+  if (!alreadyLoaded(playerEpisode)) startEpisode(playerEpisode);
   seekTo(seconds);
 }
 

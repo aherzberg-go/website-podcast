@@ -158,6 +158,12 @@
    selector here would outrank .seg-opt and shrink the option text with it. */
 .prefs-panel .field > label { font-size: 12.5px; }
 
+/* The same shape as the approval dialog's own checkbox, which is the same
+   setting seen from the other side. No margin of its own — the panel is a flex
+   column with a gap, and one would land on top of it. */
+.prefs-ask { display: flex; align-items: center; gap: 8px; min-height: 44px;
+             font-size: 13px; color: var(--color-neutral-700); }
+
 /* The scrim. Unlike .dialog-backdrop this sets no display, so `hidden` works
    without help — said out loud because this file's other two overlays both
    needed a rule and the next reader will assume this one does too. */
@@ -495,6 +501,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   /* stack input + button, both 48px */
   .url-row { flex-direction: column; align-items: stretch; }
   .url-row .input, .url-row .btn { min-height: 48px; width: 100%; padding-inline: 18px; }
+  /* 16px is iOS Safari's threshold: anything smaller and focusing the field
+     zooms the whole page — and leaves it zoomed, with the fixed tab bar and the
+     pill half off the side. The Start button keeps 15px; it is never typed in. */
+  .url-row .input { font-size: 16px; }
 
   /* segmented controls go full width, 44px targets */
   .seg { display: flex; width: 100%; }
@@ -566,10 +576,17 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .ep { padding: var(--space-3); gap: var(--space-3); border-radius: var(--radius-lg); }
   .ep-title { font-size: 14px; }
   .ep-meta  { font-size: 11px; }
-  /* The right-hand duration column goes; the figure itself must not, so it is
-     appended to the meta line from the same value the column shows. */
-  .ep-dur   { display: none; }
+  /* 2d folds voice, duration and language into the meta line and shows no
+     language tag: measured at 375px, the tag and the two buttons left the title
+     123px of the 191px a real one needs, so titles were cut after two words.
+     Both figures come back from the attributes the row already sets, so nothing
+     is lost. One ::after for both, because an element has only one — the second
+     rule is the more specific of the two and wins where a language is known.
+     The style tag stays: it is the only thing telling a Kurzfassung apart from
+     the full narration of the same article, and both rows carry the same title. */
+  .ep-dur, .ep .ep-lang { display: none; }
   .ep-meta[data-dur]::after { content: " · " attr(data-dur); }
+  .ep-meta[data-dur][data-lang]::after { content: " · " attr(data-dur) " · " attr(data-lang); }
 
   .q-item { padding: 12px 14px; }
 

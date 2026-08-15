@@ -264,6 +264,15 @@
             <label class="seg-opt"><input type="radio" name="persona" value="begeistert">Begeistert</label>
           </div>
         </div>
+        <!-- The only way back from the approval dialog's own "nicht mehr
+             fragen": once that is ticked, nothing appears on screen for a small
+             amount, so the box that silenced it can never be reached again.
+             Last in the panel on purpose — openPrefs focuses the first checked
+             input, which has to stay the first field. -->
+        <label class="prefs-ask">
+          <input type="checkbox" id="ask-always" checked>
+          <span>Auch unter <span id="ask-threshold"></span> nach dem Preis fragen</span>
+        </label>
       </div>
     </div>
   </div>

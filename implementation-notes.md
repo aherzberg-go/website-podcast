@@ -190,6 +190,79 @@ job's fetch to create a queue. With the gate moved, blocking a fetch no longer
 queues anything. Both now block the first job's synthesis, which is what they
 were always about.
 
+### Code-review fixes (2026-08-10)
+
+A whole-app review produced 15 verified findings; this pass applied the small,
+safe ones and skipped the rest. What was skipped, and why, in the order it
+matters.
+
+**R-1 — The narration cache still ignores the model and the prompt. Reverted
+after being written.** The change (hashing `TEXT_MODEL` and the persona
+instruction into `text_key`) is one line and does close the "a prompt you edited
+is still spoken by the old text" hole. It was reverted for two reasons. It fails
+`test_the_default_persona_keeps_the_narration_key_it_always_had`, which pins the
+old key with the rationale "narration already paid for stays reachable; nothing
+is re-fetched" — a decision, not an oversight. And it does not actually help on
+the ordinary path: `run()` fetches the narration *before* the store lookup, and
+the episode key carries neither the model nor the prompt, so the fresh narration
+is fetched, paid for, and then discarded in favour of the stored episode. Net
+effect would have been one wasted content fetch per known URL. **Still true, so
+still the rule: after editing a narration prompt or changing `TEXT_MODEL`, delete
+`backend/cache/` by hand or the old text keeps being spoken.**
+
+**R-2 — Re-submitting a stored URL still re-pays the content fetch on Cloud
+Run.** Serving the job's text, title and counts from the stored record instead of
+re-fetching breaks for records written before `Episode.text` existed: their
+fields all default, so those would report `has_text` true with an empty
+transcript and zero counts. Guarding that needs a second flag and a three-way
+branch through the ceiling, the estimate and the approval gate — past what this
+pass was for. Locally the text cache still makes it free; only Cloud Run, where
+the scratch cache dies with the instance, pays.
+
+**R-3 — A dropped connection ends this page's view of the job, deliberately.**
+The owner's call, and it is the rule to design to from here: *if the network
+fails, the run fails and the money is gone; do not build machinery to recover
+the last few cents.* A first round of fixes had added blip tolerance (three
+missed polls before giving up, a preserved job id, a reconnect line), a flag so
+a lost approval could be re-sent, and a `force` flag carried through retries and
+persisted across reloads — about thirty references of state whose only job was
+surviving a few seconds of bad Wi-Fi. All of it was removed again.
+
+That machinery was not merely surplus, it was actively harmful: carrying `force`
+into the retry meant the "no connection" card's retry button could start a
+*second* forced job while the first was still running, and the backend skips the
+already-stored check for a forced run — so one intended re-buy would have been
+charged twice, silently under the 0,25 € threshold. The simple version never had
+the flag and never had the bug.
+
+What the simple version costs, all accepted: a dropped connection shows "Server
+nicht erreichbar" and this page stops following the run (which may still finish
+on the server — the card says to look in the library); an approval lost in the
+same instant leaves the job to time out after 30 minutes, which buys no text
+twice because the narration is cached; and a retry from an error card never
+re-buys, so a failed re-synthesis hands back the stored episode and the way to a
+fresh take is "Neu synthetisieren" in the player. The one guard kept is the
+cheapest possible: `start()` refuses with "Keine Internetverbindung." when
+`navigator.onLine` is false.
+
+**R-4 — The delete button stays in the mobile library row.** The plan's Step 2
+wanted it out, but the player screen offers no delete, so removing it would mean
+building a new affordance. Folding the language into the meta line alone returns
+about 76px, which puts the title at 199px against the 191px the plan measured it
+needing — verified in the browser at 375px — so the row is fixed without it.
+
+**R-5 — The cloud scratch prune can still evict a file being served.** Real
+coordination (a lock or refcount shared between the audio route and the prune)
+rather than a local repair.
+
+Two things were tightened beyond the findings themselves. `_STRAY` now removes
+every bracket rather than only doubled ones: with `_RESIDUAL` no longer allowed
+to reach across a line, a mistyped marker leaves a single `]` behind, and the
+module's own rule is that nothing bracket-shaped reaches the speech API. And the
+frontend's chunk-concurrency constant said four while `config.TTS_CONCURRENCY`
+has been eight since the personas commit, so the running card understated the
+synthesis; the number and the German wording now agree with the backend.
+
 ## Verified against the real APIs during implementation
 
 Everything the spec listed as verified held up. Confirmed again here:

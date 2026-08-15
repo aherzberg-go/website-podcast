@@ -27,11 +27,19 @@ _MARKER = re.compile(
     r"^[ \t]*\[\[[ \t]*(TITEL|TITLE|KAPITEL|CHAPTER)[ \t]*:[ \t]*(.+?)[ \t]*\]\][ \t]*$",
     re.MULTILINE | re.IGNORECASE,
 )
-_RESIDUAL = re.compile(r"\[\[.*?\]\]", re.DOTALL)
-# What _RESIDUAL cannot match: a `[[` with no closing `]]`, or the other way
-# round. Removing the delimiters and keeping the prose is the right trade —
-# the alternative is the speech API reading the brackets out.
-_STRAY = re.compile(r"\[\[|\]\]")
+# One line, and the shortest match on it. A marker the model mistyped
+# (`[[KAPITEL: …]`, one bracket short) must not reach forward to the next `]]`
+# and take every paragraph in between with it — the narration would be shorter
+# by whole sections, and nothing downstream would notice. Lazy rather than
+# greedy so that two markers on one line do not swallow the prose between them;
+# a bracket inside a marker (`[[TITEL: Die Studie [2024]]]`) still comes out,
+# which the title marker needs — parse leaves it in the body for _tidy.
+_RESIDUAL = re.compile(r"\[\[[^\n]*?\]\]")
+# What _RESIDUAL leaves behind: a `[[` with no closing `]]`, the other way
+# round, or the single bracket a mistyped marker ends on. Removing the
+# delimiters and keeping the prose is the right trade — the alternative is the
+# speech API reading the brackets out.
+_STRAY = re.compile(r"[\[\]]")
 _RUNS = re.compile(r"[ \t]{2,}")
 _BLANKS = re.compile(r"\n{3,}")
 _LINE_ENDINGS = re.compile(r"\r\n?")

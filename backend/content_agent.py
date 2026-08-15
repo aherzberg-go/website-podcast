@@ -36,7 +36,15 @@ def extract_narration(response) -> str:
     generated text. On failure the model may return fluent, entirely invented
     narration with fabricated names and quotes. Only the status field decides.
     """
-    candidate = response.candidates[0]
+    candidates = getattr(response, "candidates", None)
+    if not candidates:
+        # A blocked prompt comes back with no candidate at all. Without this it
+        # would escape as a TypeError and be reported as a synthesis failure,
+        # whose "try again" repeats the identical fetch.
+        logger.warning("The model returned no candidate")
+        raise errors.PipelineError(errors.RETRIEVAL_FAILED)
+
+    candidate = candidates[0]
 
     metadata = getattr(candidate, "url_context_metadata", None)
     entries = getattr(metadata, "url_metadata", None) if metadata else None

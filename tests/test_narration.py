@@ -117,6 +117,35 @@ def test_a_bracket_in_the_middle_of_a_sentence_leaves_no_double_space():
     assert chapters(result) == []
 
 
+def test_a_mistyped_marker_costs_its_own_line_and_not_the_paragraphs_after_it():
+    # One bracket short, and a later `]]` anywhere in the same section: a strip
+    # that reaches from the first to the second takes every paragraph in
+    # between out of the episode, and nothing downstream notices — the word
+    # count is measured after the cut, and the narration is cached and stored
+    # as if the model had written it that way.
+    result = narration.parse(
+        "[[TITEL: T]]\n\nIntro.\n\n[[KAPITEL: Hintergrund]\n\n"
+        "Erster Absatz.\n\nZweiter Absatz.\n\n[[Anmerkung]]\n\nSchluss."
+    )
+    assert "Erster Absatz." in result.text
+    assert "Zweiter Absatz." in result.text
+    assert "Schluss." in result.text
+
+
+def test_a_bracket_inside_a_title_marker_is_not_read_aloud():
+    # parse leaves the title marker in the body on purpose, so _tidy is the only
+    # thing standing between a bracketed label and the speech API.
+    result = narration.parse("[[TITEL: Die Studie [2024] im Detail]]\n\nKalt.")
+    assert result.title == "Die Studie [2024] im Detail"
+    assert result.text == "Kalt."
+
+
+def test_two_markers_on_one_line_keep_the_prose_between_them():
+    result = narration.parse("[[TITEL: A]] echte Prosa [[KAPITEL: B]]\n\nText.")
+    assert "echte Prosa" in result.text
+    assert "[" not in result.text and "]" not in result.text
+
+
 def test_a_trailing_marker_does_not_become_an_empty_chapter():
     result = narration.parse("Text.\n\n[[KAPITEL: Leer am Ende]]")
     assert chapters(result) == []

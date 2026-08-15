@@ -99,7 +99,17 @@ def has_audio(key: str) -> bool:
 
 
 def save_audio(key: str, data: bytes) -> None:
+    """Upload the episode, then drop the scratch copy of the take it replaces.
+
+    "Neu synthetisieren" stores a second take under the same key, and
+    local_audio short-circuits on the scratch file already existing — so without
+    this the instance keeps serving the take that was just paid to be replaced,
+    beside metadata that already describes the new one. Dropped after the upload
+    rather than before: a failed upload then leaves scratch that still matches
+    the object in the bucket.
+    """
     _blob(key).upload_from_string(data, content_type=_CONTENT_TYPE)
+    (_scratch_dir() / f"{key}.mp3").unlink(missing_ok=True)
 
 
 def _scratch_dir() -> pathlib.Path:
@@ -143,8 +153,13 @@ def local_audio(key: str):
 
 
 def delete(key: str) -> None:
-    _collection().document(key).delete()
+    # The object goes before the document that names it. Interrupted the other
+    # way round, the audio outlives its only record and nothing in the app can
+    # reach it again — it is billed forever and invisible. This order can instead
+    # leave a record whose audio is gone, which the library still shows and a
+    # second delete finishes off.
     blob = _blob(key)
     if blob.exists():
         blob.delete()
     (_scratch_dir() / f"{key}.mp3").unlink(missing_ok=True)
+    _collection().document(key).delete()
