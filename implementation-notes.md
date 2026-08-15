@@ -1131,3 +1131,12 @@ tightest thing in the layout.
 
 No real episode has been synthesized through the new control, and nothing has
 been tried on a phone.
+
+### F-Expo-1 — expo-audio's `playbackRate` is a read-only property (2026-08-16)
+
+Assigning `player.playbackRate = rate` throws
+`Cannot assign to property 'playbackRate' which has only a getter` at runtime
+on SDK 57; the setter is the method `player.setPlaybackRate(rate)`. The jest
+mock originally modelled it as a writable field, so 49 green tests hid a
+crash-on-first-tap. The mock now defines it getter-only so the mistake cannot
+come back quietly.

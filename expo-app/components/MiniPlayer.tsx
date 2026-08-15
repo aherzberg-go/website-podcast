@@ -9,7 +9,7 @@ import { color, radius, space, type as t } from '../theme';
 
 export default function MiniPlayer() {
   const router = useRouter();
-  const { episode, playing, position, toggle } = usePlayer();
+  const { episode, playing, position, resumeReady, toggle } = usePlayer();
   if (!episode) return null;
 
   const pct = Math.min(1, position / Math.max(1, episode.duration));
@@ -22,9 +22,13 @@ export default function MiniPlayer() {
       backgroundColor: color.surface,
       shadowColor: '#2e2b25', shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4,
     }}>
-      <Pressable onPress={toggle} hitSlop={8} style={{
+      {/* Inert while a load is restoring a stored position (resumeReady false):
+          toggling then would poke the player mid-restore. Same gate as the
+          player screen's transport, same dimming, no spinner. */}
+      <Pressable onPress={toggle} disabled={!resumeReady} hitSlop={8} style={{
         width: 40, height: 40, borderRadius: 999, backgroundColor: color.accent,
         alignItems: 'center', justifyContent: 'center',
+        opacity: resumeReady ? 1 : 0.45,
       }}>
         <Text style={{ color: color.bg, fontSize: 13 }}>{playing ? '❙❙' : '▶'}</Text>
       </Pressable>

@@ -15,6 +15,7 @@ import { ChevronLeft, Play, Pause } from 'lucide-react-native';
 import { api, type Chapter, type Episode } from '../../lib/api';
 import { clock, longDate } from '../../lib/format';
 import { usePlayer } from '../../lib/player';
+import { positionOf } from '../../lib/positions';
 import { color, font, radius, space } from '../../theme';
 import Waveform from '../../components/Waveform';
 
@@ -26,23 +27,44 @@ export default function Folge() {
   const [episode, setEpisode] = useState<Episode | null>(null);
   const [tab, setTab] = useState<'kapitel' | 'text'>('kapitel');
   const [scrub, setScrub] = useState<number | null>(null);
-  const { episode: loaded, playing, position, speed, load, toggle, seekTo, skip, setSpeed } = usePlayer();
+  const { episode: loaded, playing, position, speed, resumeReady, load, toggle, seekTo, setSpeed } = usePlayer();
 
   useEffect(() => { api.episode(key).then(setEpisode); }, [key]);
 
   const chapters = episode?.chapters ?? [];
-  const at = scrub ?? position;
+  const isThisOne = !!episode && loaded?.key === episode.key;
 
-  // The active chapter is the last one that has started. chapters[].start is
-  // seconds from the beginning; nothing else in the record locates a chapter.
+  // Where this screen's episode stands (web playerTime, app.js:1721-1723):
+  // the live position only if it is the loaded one, the remembered one
+  // otherwise — which is what a screen opened cold shows. The clock, the
+  // waveform, the skips and the current chapter all read this one value.
+  const at = scrub ?? (isThisOne ? position : episode ? positionOf(episode.key) : 0);
+
+  // The active chapter is the last one that has started — and NONE before the
+  // first one starts, like the web (currentChapter, app.js:1695-1701 → -1).
   const currentIndex = useMemo(
-    () => chapters.reduce((found, c, i) => (at >= c.start ? i : found), 0),
+    () => chapters.reduce((found, c, i) => (at >= c.start ? i : found), -1),
     [chapters, at],
   );
 
   if (!episode) return null;
-  const isThisOne = loaded?.key === episode.key;
   const remaining = Math.max(0, episode.duration - at);
+
+  // A load for THIS episode is restoring its stored position: the player
+  // honestly reports 0 until the resume lands, so the transport is inert
+  // until resumeReady flips (same gate the position writers have). When the
+  // episode is NOT loaded the controls stay live — they trigger the load.
+  const busy = isThisOne && !resumeReady;
+
+  // Every control acts on this episode, so any of them starting it is enough
+  // (web seekHere, app.js:1762-1765). Seeking an episode that is not loaded
+  // means loading it AT that time — one call, load(episode, sec), so the
+  // tapped time replaces the stored resume rather than seeking twice.
+  const seekHere = (sec: number) => {
+    if (busy) return;
+    if (isThisOne) seekTo(sec);
+    else load(episode, sec);
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -66,8 +88,8 @@ export default function Folge() {
             peaks={episode.peaks}
             position={at}
             duration={episode.duration}
-            onScrub={setScrub}
-            onSeek={async (sec) => { if (!isThisOne) { await load(episode); } seekTo(sec); }}
+            onScrub={busy ? undefined : setScrub}
+            onSeek={seekHere}
           />
           <View style={s.timeRow}>
             <Text style={s.time}>{clock(at)}</Text>
@@ -78,18 +100,19 @@ export default function Folge() {
               unmistakably the primary one — the two skips are 48 hit boxes
               around 27pt glyphs. Nothing here is smaller than 44. */}
           <View style={s.transport}>
-            <Pressable onPress={() => skip(-15)} hitSlop={6} style={s.skip}>
+            <Pressable onPress={() => seekHere(at - 15)} hitSlop={6} disabled={busy} style={[s.skip, busy && s.dim]}>
               <SkipGlyph seconds={15} back />
             </Pressable>
             <Pressable
               onPress={() => (isThisOne ? toggle() : load(episode))}
-              style={s.play}
+              disabled={busy}
+              style={[s.play, busy && s.dim]}
             >
               {isThisOne && playing
                 ? <Pause color={color.bg} size={22} fill={color.bg} strokeWidth={0} />
                 : <Play color={color.bg} size={22} fill={color.bg} strokeWidth={0} style={{ marginLeft: 3 }} />}
             </Pressable>
-            <Pressable onPress={() => skip(30)} hitSlop={6} style={s.skip}>
+            <Pressable onPress={() => seekHere(at + 30)} hitSlop={6} disabled={busy} style={[s.skip, busy && s.dim]}>
               <SkipGlyph seconds={30} />
             </Pressable>
           </View>
@@ -130,7 +153,8 @@ export default function Folge() {
               return (
                 <Pressable
                   key={`${c.start}-${i}`}
-                  onPress={async () => { if (!isThisOne) { await load(episode); } seekTo(c.start); }}
+                  onPress={() => seekHere(c.start)}
+                  disabled={busy}
                   style={[s.chapter, i === chapters.length - 1 && { borderBottomWidth: 0 }]}
                 >
                   <Text style={[s.chapterTime, on && s.chapterOn]}>{clock(c.start)}</Text>
@@ -192,6 +216,7 @@ const s = StyleSheet.create({
   time: { fontFamily: 'Figtree_400Regular', fontSize: 11.5, color: color.neutral700, fontVariant: ['tabular-nums'] },
 
   transport: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s6 },
+  dim: { opacity: 0.45 },
   skip: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   skipNumber: { position: 'absolute', fontFamily: 'Figtree_600SemiBold', fontSize: 8.5, color: color.neutral800, marginTop: 1 },
   play: {
