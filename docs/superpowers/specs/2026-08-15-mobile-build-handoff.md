@@ -9,39 +9,33 @@ app to the same behaviour the mobile web app already has. Not code yet.
 
 ---
 
-## 0. Read this first — the work is split across two places
+## 0. Everything named here is committed on `main` — it was not always
 
-This bit has already cost one agent a wasted session. As of writing:
+For a while on 2026-08-15 the mobile work existed in two places that could not
+see each other: the documents on the branch `worktree-spike-2-async-storage`,
+the code untracked in the main checkout. Neither directory had both halves,
+which cost one agent a session spent planning around a spike app another had
+already deleted.
 
-- **All the mobile documents are on an unmerged branch.** Branch
-  `worktree-spike-2-async-storage`, checked out at
-  `.claude/worktrees/spike-2-async-storage/`, is **4 commits ahead of `main`**
-  and carries both spike plans, the transition brief, the auth handoff, the
-  auth recommendation, a work-log design, and 34 new lines in `CLAUDE.md`.
-  `main`'s working tree does **not** have them.
-- **All the mobile code is untracked in `main`.** `expo-app/` and
-  `Mobile app design with Expo/` exist only in the main checkout, committed
-  nowhere. The worktree above has no `expo-app/` at all.
+That is resolved. `198c606` merged the branch, `5c522d8` committed `expo-app/`
+and the design canvas, `36c39d0` added this file. A fresh clone or a new
+worktree now gets all of it. **You do not need to hunt for anything, and you
+should not work out of `.claude/worktrees/`.**
 
-So neither checkout currently contains both halves. **Step one of your plan is
-to merge that branch into `main` and get `expo-app/` under version control.**
-Until then any statement about "what the repo contains" is wrong from at least
-one of the two directories.
-
-The convention added in that branch's `CLAUDE.md` is worth honouring: a
-document nobody committed is invisible to the next agent.
+The rule that failure produced, now in `CLAUDE.md`, is worth honouring while
+you plan: a document nobody committed is invisible to the next agent.
 
 ---
 
 ## 1. Where everything sits
 
-**Code — `expo-app/` (repo root, untracked, 17 files).** The Expo app. Screens
+**Code — `expo-app/` (repo root, 17 files).** The Expo app. Screens
 render, the API layer is real and verified, several screens are stubs. Not yet
 a runnable project: `expo-app/README.md` says to generate a project with
 `create-expo-app` and copy these files over, renaming `app/-tabs-/` →
 `app/(tabs)/` and `app/folge/-key-.tsx` → `app/folge/[key].tsx`.
 
-**Design — `Mobile app design with Expo/` (repo root, untracked).** Open
+**Design — `Mobile app design with Expo/` (repo root).** Open
 `Podcast App.dc.html` in a browser; it needs `support.js` beside it. 26 screens
 in four turns, referenced by option id: the flow (1a–1n), Aufnehmen variants
 (2a–2c), navigation variants (3a–3d), **job-card states (4a–4f)**. `Mobile Web
@@ -220,8 +214,8 @@ load these native modules and gives a false negative.
 
 ## 6. Suggested wave shape (yours to refine)
 
-1. **Make it real** — merge the branch, commit `expo-app/`, generate the
-   runnable project, fix the four bugs, strip the dropped features.
+1. **Make it real** — generate the runnable project from `expo-app/`, fix the
+   four bugs, strip the dropped features.
 2. **Audio truth** — lock-screen wiring with the bundled cover, `resumeReady`
    gating, the write throttle and pause writes.
 3. **The job card** — all seven states plus the refusal, and job restore.
