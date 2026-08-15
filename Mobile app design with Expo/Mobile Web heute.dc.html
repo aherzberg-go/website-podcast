@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><meta name="design_doc_mode" content="canvas">
+<style>
+@font-face{font-family:'Caprasimo';font-style:normal;font-weight:400;font-display:swap;src:url('fonts/caprasimo-latin.woff2') format('woff2')}
+@font-face{font-family:'Figtree';font-style:normal;font-weight:400 700;font-display:swap;src:url('fonts/figtree-latin.woff2') format('woff2')}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#e6e2da;font-family:Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#c67139}a:hover{color:#8c491a}
+</style></helmet>
+
+<section style="padding:44px 48px 56px">
+  <div style="display:flex;align-items:baseline;gap:12px;margin:0 0 8px">
+    <span style="font:600 10px ui-monospace,Menlo,monospace;padding:3px 7px;background:#201e1d;color:#f5ead8;border-radius:4px">REFERENZ</span>
+    <span style="font:600 13px/1.2 system-ui,sans-serif;color:#201e1d">Mobile Web heute — nachgebaut aus frontend/index.html + app.css bei 390&nbsp;px</span>
+  </div>
+  <p style="margin:0 0 32px;font:400 12px/1.6 system-ui,sans-serif;color:rgba(32,30,29,.55);max-width:760px">Kein Vorschlag, sondern der Ausgangspunkt: dieselben Werte, dieselben Klassen, derselbe Breakpoint. Alles rechts davon ist der App-Entwurf.</p>
+
+  <div style="display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <div style="font:400 11px/1.3 system-ui,sans-serif;color:rgba(32,30,29,.55)">Aufnehmen · idle</div>
+      <div style="width:390px;height:800px;background:#f5ead8;color:#201e1d;border:1px solid rgba(32,30,29,.14);border-radius:14px;overflow:hidden;position:relative;font-size:15px;line-height:1.55">
+        <div style="height:30px;background:#ded9d0;border-bottom:1px solid rgba(32,30,29,.12);display:flex;align-items:center;padding:0 12px;gap:8px">
+          <div style="flex:1;height:18px;border-radius:999px;background:#f2efe9;display:flex;align-items:center;padding:0 9px;font:400 9.5px/1 system-ui,sans-serif;color:#82796a">localhost:8000</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:17.6px;padding:13.2px 17.6px;border-bottom:1px solid rgba(32,30,29,.16)">
+          <span style="font-family:Caprasimo,system-ui,sans-serif;font-size:17px;margin-right:auto">URL zu Podcast</span>
+        </div>
+        <div style="padding:17.6px 17.6px 94.4px;position:relative;overflow:hidden;height:calc(100% - 31px - 49px)">
+          <div style="position:absolute;width:220px;height:220px;right:-90px;top:-60px;border-radius:50%;background:#e1eecc;opacity:.55;pointer-events:none"></div>
+          <div style="max-width:560px;position:relative">
+            <h1 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:30px;line-height:1.08;letter-spacing:-0.015em;margin:17.6px 0 13.2px">Ein Link.<br>Fünf Minuten Hören.</h1>
+            <p style="font-size:14px;color:#645c50;max-width:420px;margin:0 0 26.4px">Artikel einfügen, zuhören. Fertige Folgen bleiben lokal gespeichert.</p>
+            <div style="display:flex;flex-direction:column;align-items:stretch;gap:8.8px">
+              <div style="width:100%;min-height:48px;display:flex;align-items:center;padding:6px 18px;font-size:16px;color:#82796a;background:#f9f4ed;border:1px solid rgba(32,30,29,.16);border-radius:999px">https://…</div>
+              <button style="width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center;font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:15px;color:#f5ead8;background:#c67139;border:1px solid transparent;border-radius:999px;padding:0 18px;cursor:pointer">Start</button>
+            </div>
+            <button style="display:flex;width:100%;align-items:center;gap:8px;margin-top:17.6px;min-height:44px;padding:0 4px;border:0;border-radius:999px;background:transparent;color:#645c50;font:400 13.5px/1.3 Figtree,system-ui,sans-serif;text-align:left;cursor:pointer">
+              Iapetus · Deutsch · Ausführlich
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;flex:none"><path d="m9 18 6-6-6-6"></path></svg>
+            </button>
+            <p style="font-size:12px;color:#82796a;margin:26.4px 0 13.2px">Nicht jede Seite lässt sich abrufen. Wenn nicht, gibt es eine Fehlermeldung statt eines erfundenen Artikels.</p>
+          </div>
+        </div>
+        <div style="position:absolute;inset:auto 0 0 0;display:flex;background:#f5ead8;border-top:1px solid rgba(32,30,29,.16);padding:10px 0 18px">
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#8c491a;font-weight:600;text-decoration:none">Aufnehmen</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Bibliothek</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Stapel</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Nutzung</a>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <div style="font:400 11px/1.3 system-ui,sans-serif;color:rgba(32,30,29,.55)">Aufnehmen · Synthese läuft</div>
+      <div style="width:390px;height:800px;background:#f5ead8;color:#201e1d;border:1px solid rgba(32,30,29,.14);border-radius:14px;overflow:hidden;position:relative;font-size:15px;line-height:1.55">
+        <div style="height:30px;background:#ded9d0;border-bottom:1px solid rgba(32,30,29,.12);display:flex;align-items:center;padding:0 12px">
+          <div style="flex:1;height:18px;border-radius:999px;background:#f2efe9;display:flex;align-items:center;padding:0 9px;font:400 9.5px/1 system-ui,sans-serif;color:#82796a">localhost:8000</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:17.6px;padding:13.2px 17.6px;border-bottom:1px solid rgba(32,30,29,.16)">
+          <span style="font-family:Caprasimo,system-ui,sans-serif;font-size:17px;margin-right:auto">URL zu Podcast</span>
+        </div>
+        <div style="padding:17.6px 17.6px 94.4px;position:relative;overflow:hidden;height:calc(100% - 31px - 49px)">
+          <div style="position:absolute;width:220px;height:220px;right:-90px;top:-60px;border-radius:50%;background:#e1eecc;opacity:.55"></div>
+          <div style="max-width:560px;position:relative">
+            <h1 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:30px;line-height:1.08;letter-spacing:-0.015em;margin:17.6px 0 13.2px">Ein Link.<br>Fünf Minuten Hören.</h1>
+            <p style="font-size:14px;color:#645c50;max-width:420px;margin:0 0 26.4px">Artikel einfügen, zuhören. Fertige Folgen bleiben lokal gespeichert.</p>
+            <div style="display:flex;flex-direction:column;align-items:stretch;gap:8.8px">
+              <div style="width:100%;min-height:48px;display:flex;align-items:center;padding:6px 18px;font-size:16px;color:#645c50;background:#eee7db;opacity:.7;border:1px solid rgba(32,30,29,.16);border-radius:999px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">martinfowler.com/articles/patterns-legacy-displacement.html</div>
+              <button disabled style="width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center;font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:15px;color:#f5ead8;background:#c67139;border:1px solid transparent;border-radius:999px;padding:0 18px;opacity:.45;cursor:not-allowed">Start</button>
+            </div>
+            <button disabled style="display:flex;width:100%;align-items:center;gap:8px;margin-top:17.6px;min-height:44px;padding:0 4px;border:0;border-radius:999px;background:transparent;color:#645c50;font:400 13.5px/1.3 Figtree,system-ui,sans-serif;text-align:left;opacity:.45;cursor:default">
+              Iapetus · Deutsch · Ausführlich
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;flex:none"><path d="m9 18 6-6-6-6"></path></svg>
+            </button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:13.2px;padding:17.6px;border-radius:32.2px;background:#ebddc5;margin-top:26.4px;position:relative">
+            <div style="display:flex;align-items:center;gap:13.2px">
+              <span style="display:inline-flex;align-items:center;font-size:11px;letter-spacing:.02em;padding:3px 10px;border-radius:999px;background:#fff2eb;color:#643312">Läuft</span>
+              <p style="margin:0;font-size:15px">Synthese, Chunk 7 von 12</p>
+              <span style="margin-left:auto;font-size:13px;color:#645c50">noch ca. 40 s</span>
+            </div>
+            <div style="height:8px;border-radius:999px;background:#dcd3c4;overflow:hidden"><i style="display:block;height:100%;width:58%;border-radius:999px;background:#c67139"></i></div>
+            <div style="display:flex;gap:4px">{{ chunks }}</div>
+            <div style="display:flex;flex-direction:column;gap:2px;font-size:11px;color:#645c50">
+              <span>Abruf abgeschlossen · Text aus Cache</span>
+              <span>Acht Chunks gleichzeitig</span>
+              <span>geschätzt 0,07 €</span>
+            </div>
+          </div>
+          <div style="margin-top:26.4px">
+            <div style="display:flex;align-items:baseline;gap:13.2px">
+              <h2 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:20px;margin:0;letter-spacing:-0.015em">Patterns of Legacy Displacement</h2>
+              <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f9f4ed;color:#474238;flex:none">martinfowler.com</span>
+            </div>
+            <div style="margin-top:8.8px;max-width:640px">
+              <p style="margin:0;font-size:14px;line-height:1.75;color:#474238">Alte Systeme zu ersetzen ist selten ein einzelner Schnitt. Wer ein Kernsystem austauscht, arbeitet über Monate parallel zum Bestand — und braucht Muster, die den Übergang tragen, nicht nur den Endzustand.</p>
+            </div>
+          </div>
+        </div>
+        <div style="position:absolute;inset:auto 0 0 0;display:flex;background:#f5ead8;border-top:1px solid rgba(32,30,29,.16);padding:10px 0 18px">
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#8c491a;font-weight:600;text-decoration:none">Aufnehmen</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Bibliothek</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Stapel</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Nutzung</a>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <div style="font:400 11px/1.3 system-ui,sans-serif;color:rgba(32,30,29,.55)">Bibliothek · mit Mini-Player</div>
+      <div style="width:390px;height:800px;background:#f5ead8;color:#201e1d;border:1px solid rgba(32,30,29,.14);border-radius:14px;overflow:hidden;position:relative;font-size:15px;line-height:1.55">
+        <div style="height:30px;background:#ded9d0;border-bottom:1px solid rgba(32,30,29,.12);display:flex;align-items:center;padding:0 12px">
+          <div style="flex:1;height:18px;border-radius:999px;background:#f2efe9;display:flex;align-items:center;padding:0 9px;font:400 9.5px/1 system-ui,sans-serif;color:#82796a">localhost:8000/#bibliothek</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:17.6px;padding:13.2px 17.6px;border-bottom:1px solid rgba(32,30,29,.16)">
+          <span style="font-family:Caprasimo,system-ui,sans-serif;font-size:17px;margin-right:auto">URL zu Podcast</span>
+        </div>
+        <div style="padding:17.6px 17.6px 138.4px;position:relative;overflow:hidden;height:calc(100% - 31px - 49px)">
+          <div style="display:flex;align-items:baseline;gap:13.2px;margin-bottom:8.8px">
+            <h1 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:26px;margin:0;letter-spacing:-0.015em">Bibliothek</h1>
+            <span style="font-size:12px;color:#82796a">14 Folgen · 2 h 51 min</span>
+          </div>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8.8px;margin:17.6px 0 26.4px">
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;border:1px solid #c67139;color:#c67139;background:transparent">Alle</span>
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f9f4ed;color:#474238">Ungehört</span>
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f9f4ed;color:#474238">Deutsch</span>
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f9f4ed;color:#474238">English</span>
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f9f4ed;color:#474238">Iapetus</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:13.2px">
+            <div style="display:flex;align-items:center;gap:13.2px;padding:13.2px;border-radius:28px;background:#ebddc5">
+              <button style="width:44px;height:44px;padding:0;flex:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:999px;background:#c67139;color:#f5ead8;font-size:14px;cursor:pointer">❙❙</button>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Patterns of Legacy Displacement</div>
+                <div style="font-size:11px;color:#645c50">Iapetus · 12:41 · Deutsch</div>
+                <div style="height:4px;border-radius:999px;background:#dcd3c4;margin-top:8px;overflow:hidden"><i style="display:block;height:100%;width:33%;background:#c67139"></i></div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:13.2px;padding:13.2px;border-radius:28px;background:#f9f4ed">
+              <button style="width:44px;height:44px;padding:0;flex:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(32,30,29,.16);border-radius:999px;background:transparent;color:#201e1d;font-size:13px;cursor:pointer">▶</button>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">The Case Against Morning Routines</div>
+                <div style="font-size:11px;color:#645c50">Umbriel · 08:12 · English</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:13.2px;padding:13.2px;border-radius:28px;background:#f9f4ed">
+              <button style="width:44px;height:44px;padding:0;flex:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(32,30,29,.16);border-radius:999px;background:transparent;color:#201e1d;font-size:13px;cursor:pointer">▶</button>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Wie Vertex AI Embeddings speichert</div>
+                <div style="font-size:11px;color:#645c50">Iapetus · 19:04 · Deutsch</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:13.2px;padding:13.2px;border-radius:28px;background:#f9f4ed">
+              <button style="width:44px;height:44px;padding:0;flex:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(32,30,29,.16);border-radius:999px;background:transparent;color:#201e1d;font-size:13px;cursor:pointer">▶</button>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ein Jahr Cloud Run in Produktion</div>
+                <div style="font-size:11px;color:#645c50">Iapetus · 06:38 · Deutsch</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="position:absolute;left:13.2px;right:13.2px;bottom:68px;z-index:20;display:flex;align-items:center;gap:13.2px;padding:8px 10px;border-radius:999px;background:#ebddc5;box-shadow:0 3px 10px rgba(46,43,37,.16)">
+          <button style="width:40px;height:40px;padding:0;flex:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:999px;background:#c67139;color:#f5ead8;font-size:13px;cursor:pointer">❙❙</button>
+          <div style="flex:1;min-width:0">
+            <div style="display:block;font-size:13px;font-weight:600;color:inherit;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Patterns of Legacy Displacement</div>
+            <div style="height:3px;border-radius:999px;background:#dcd3c4;margin-top:5px;overflow:hidden"><i style="display:block;height:100%;width:33%;background:#c67139"></i></div>
+          </div>
+          <span style="flex:none;font-size:11px;color:#645c50;font-variant-numeric:tabular-nums">04:12</span>
+        </div>
+        <div style="position:absolute;inset:auto 0 0 0;display:flex;background:#f5ead8;border-top:1px solid rgba(32,30,29,.16);padding:10px 0 18px">
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Aufnehmen</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#8c491a;font-weight:600;text-decoration:none">Bibliothek</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Stapel</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Nutzung</a>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <div style="font:400 11px/1.3 system-ui,sans-serif;color:rgba(32,30,29,.55)">Folge · Player mit Kapiteln</div>
+      <div style="width:390px;height:800px;background:#f5ead8;color:#201e1d;border:1px solid rgba(32,30,29,.14);border-radius:14px;overflow:hidden;position:relative;font-size:15px;line-height:1.55">
+        <div style="height:30px;background:#ded9d0;border-bottom:1px solid rgba(32,30,29,.12);display:flex;align-items:center;padding:0 12px">
+          <div style="flex:1;height:18px;border-radius:999px;background:#f2efe9;display:flex;align-items:center;padding:0 9px;font:400 9.5px/1 system-ui,sans-serif;color:#82796a">localhost:8000/#folge</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:17.6px;padding:13.2px 17.6px;border-bottom:1px solid rgba(32,30,29,.16)">
+          <a href="#" style="display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;margin-block:-11px;font-size:20px;line-height:1;color:#8c491a;text-decoration:none">‹</a>
+          <span style="font-family:Caprasimo,system-ui,sans-serif;font-size:17px;margin-right:auto">URL zu Podcast</span>
+        </div>
+        <div style="padding:17.6px 17.6px 94.4px;position:relative;overflow:hidden;height:calc(100% - 31px - 49px)">
+          <div style="display:flex;align-items:center;gap:8.8px;margin-bottom:13.2px">
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f0fae1;color:#3d472b">Deutsch</span>
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f9f4ed;color:#474238">Iapetus</span>
+            <span style="display:inline-flex;align-items:center;font-size:11px;padding:3px 10px;border-radius:999px;background:#f9f4ed;color:#474238">12:41</span>
+          </div>
+          <h1 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:26px;line-height:1.1;margin:0 0 8.8px;letter-spacing:-0.015em">Patterns of Legacy Displacement</h1>
+          <p style="margin:0 0 26.4px;font-size:13px;color:#82796a">martinfowler.com · 12. August</p>
+          <div style="display:flex;flex-direction:column;gap:13.2px;padding:17.6px;border-radius:32.2px;background:#ebddc5">
+            <div style="display:flex;align-items:center;gap:2px;height:36px">{{ wave }}</div>
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:13.2px">
+              <button style="order:1;width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(32,30,29,.16);border-radius:999px;background:transparent;color:#201e1d;font-size:12px;cursor:pointer">−15</button>
+              <button style="order:2;width:56px;height:56px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:999px;background:#c67139;color:#f5ead8;font-size:20px;cursor:pointer">❙❙</button>
+              <button style="order:3;width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(32,30,29,.16);border-radius:999px;background:transparent;color:#201e1d;font-size:12px;cursor:pointer">+30</button>
+              <span style="order:4;margin-left:auto;font-size:12px;color:#645c50;font-variant-numeric:tabular-nums">04:12 / 12:41</span>
+              <div style="order:5;flex:1 0 100%;display:flex;width:100%;overflow:hidden;border:1px solid rgba(32,30,29,.16);border-radius:999px">
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:13px;background:#c67139;color:#f5ead8">1,0×</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:13px;border-left:1px solid rgba(32,30,29,.16)">1,25×</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:13px;border-left:1px solid rgba(32,30,29,.16)">1,5×</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:13px;border-left:1px solid rgba(32,30,29,.16)">2,0×</label>
+              </div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr;gap:17.6px;margin-top:26.4px">
+            <div>
+              <h3 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:15px;margin:0 0 13.2px;letter-spacing:-0.015em">Kapitel</h3>
+              <div style="display:flex;gap:13.2px;padding:12px 0;font-size:14px;border-bottom:1px solid rgba(32,30,29,.16)"><time style="color:#82796a;font-variant-numeric:tabular-nums">00:00</time><span style="min-width:0">Warum Ersatz selten ein Schnitt ist</span></div>
+              <div style="display:flex;gap:13.2px;padding:12px 0;font-size:14px;border-bottom:1px solid rgba(32,30,29,.16);color:#8c491a;font-weight:600"><time style="color:inherit;font-variant-numeric:tabular-nums">03:48</time><span style="min-width:0">Vier Muster für den Übergang</span></div>
+              <div style="display:flex;gap:13.2px;padding:12px 0;font-size:14px;border-bottom:1px solid rgba(32,30,29,.16)"><time style="color:#82796a;font-variant-numeric:tabular-nums">07:55</time><span style="min-width:0">Was bei Datenmigration schiefgeht</span></div>
+              <div style="display:flex;gap:13.2px;padding:12px 0;font-size:14px"><time style="color:#82796a;font-variant-numeric:tabular-nums">10:32</time><span style="min-width:0">Wann man aufhören sollte</span></div>
+            </div>
+            <div>
+              <h3 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:15px;margin:0 0 13.2px;letter-spacing:-0.015em">Text zum Mitlesen</h3>
+              <p style="margin:0;font-size:14px;line-height:1.75;color:#474238">Alte Systeme zu ersetzen ist selten ein einzelner Schnitt. Wer ein Kernsystem austauscht, arbeitet über Monate parallel zum Bestand.</p>
+            </div>
+          </div>
+        </div>
+        <div style="position:absolute;inset:auto 0 0 0;display:flex;background:#f5ead8;border-top:1px solid rgba(32,30,29,.16);padding:10px 0 18px">
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Aufnehmen</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#8c491a;font-weight:600;text-decoration:none">Bibliothek</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Stapel</a>
+          <a href="#" style="flex:1;text-align:center;font-size:11px;padding:8px 0;color:#82796a;text-decoration:none">Nutzung</a>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <div style="font:400 11px/1.3 system-ui,sans-serif;color:rgba(32,30,29,.55)">Voreinstellungen · Bottom Sheet (4a)</div>
+      <div style="width:390px;height:800px;background:#f5ead8;color:#201e1d;border:1px solid rgba(32,30,29,.14);border-radius:14px;overflow:hidden;position:relative;font-size:15px;line-height:1.55">
+        <div style="height:30px;background:#ded9d0;border-bottom:1px solid rgba(32,30,29,.12);display:flex;align-items:center;padding:0 12px">
+          <div style="flex:1;height:18px;border-radius:999px;background:#f2efe9;display:flex;align-items:center;padding:0 9px;font:400 9.5px/1 system-ui,sans-serif;color:#82796a">localhost:8000</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:17.6px;padding:13.2px 17.6px;border-bottom:1px solid rgba(32,30,29,.16)">
+          <span style="font-family:Caprasimo,system-ui,sans-serif;font-size:17px;margin-right:auto">URL zu Podcast</span>
+        </div>
+        <div style="padding:17.6px;position:relative;overflow:hidden;height:calc(100% - 31px - 49px)">
+          <h1 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:30px;line-height:1.08;letter-spacing:-0.015em;margin:17.6px 0 13.2px">Ein Link.<br>Fünf Minuten Hören.</h1>
+          <p style="font-size:14px;color:#645c50;max-width:420px;margin:0 0 26.4px">Artikel einfügen, zuhören. Fertige Folgen bleiben lokal gespeichert.</p>
+        </div>
+        <div style="position:absolute;inset:0;z-index:30;background:rgba(32,30,29,.28)"></div>
+        <div style="position:absolute;inset:auto 0 0 0;z-index:31;background:#f5ead8;border-radius:39.2px 39.2px 0 0;box-shadow:0 12px 32px rgba(46,43,37,.22);padding:13.2px 17.6px 26.4px">
+          <div style="width:38px;height:4px;border-radius:999px;background:#c0b6a5;margin:0 auto 17.6px"></div>
+          <div style="display:flex;align-items:baseline;margin-bottom:17.6px">
+            <h2 style="font-family:Caprasimo,system-ui,sans-serif;font-weight:400;font-size:20px;margin:0;letter-spacing:-0.015em">Feineinstellung</h2>
+            <button style="margin-left:auto;min-height:36px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;font-family:Caprasimo,system-ui,sans-serif;font-size:14px;color:#c67139;background:transparent;border:1px solid transparent;border-radius:999px;cursor:pointer">Fertig</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:17.6px">
+            <div>
+              <label style="display:block;font-size:12.5px;margin-bottom:5px;color:rgba(32,30,29,.7)">Stimme</label>
+              <div style="display:flex;width:100%;overflow:hidden;border:1px solid rgba(32,30,29,.16);border-radius:999px">
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:14px;background:#c67139;color:#f5ead8">Iapetus</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:14px;border-left:1px solid rgba(32,30,29,.16)">Umbriel</label>
+              </div>
+            </div>
+            <div>
+              <label style="display:block;font-size:12.5px;margin-bottom:5px;color:rgba(32,30,29,.7)">Ausgabesprache</label>
+              <div style="display:flex;width:100%;overflow:hidden;border:1px solid rgba(32,30,29,.16);border-radius:999px">
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:14px;background:#c67139;color:#f5ead8">Deutsch</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:14px;border-left:1px solid rgba(32,30,29,.16)">English</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:14px;border-left:1px solid rgba(32,30,29,.16)">Français</label>
+              </div>
+            </div>
+            <div>
+              <label style="display:block;font-size:12.5px;margin-bottom:5px;color:rgba(32,30,29,.7)">Stil</label>
+              <div style="display:flex;width:100%;overflow:hidden;border:1px solid rgba(32,30,29,.16);border-radius:999px">
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:13.5px;background:#c67139;color:#f5ead8">Ausführlich</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:13.5px;border-left:1px solid rgba(32,30,29,.16)">Kurz</label>
+                <label style="flex:1;justify-content:center;min-height:44px;display:inline-flex;align-items:center;font-size:13.5px;border-left:1px solid rgba(32,30,29,.16)">Begeistert</label>
+              </div>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;color:#645c50">
+              <input type="checkbox" checked style="accent-color:#c67139;width:16px;height:16px">
+              <span>Auch unter 0,25 € nach dem Preis fragen</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const h = React.createElement;
+    const chunkState = (i) => i < 6 ? '#8fa073' : i < 8 ? '#f6a06b' : '#dcd3c4';
+    const chunks = Array.from({ length: 12 }, (_, i) =>
+      h('i', { key: i, style: { flex: 1, height: 6, borderRadius: 999, background: chunkState(i) } }));
+    const peaks = [14,22,31,18,26,37,29,20,33,25,12,28,35,19,24,30,16,27,38,21,15,29,34,23,17,31,26,13,36,20,25,32,18,28,22,30,16,24,33,19,27,21,35,14,29,23,31,17,26,20,34,18,22,28,15,30,24,19,33,21];
+    const wave = peaks.map((p, i) => h('i', { key: i, style: {
+      flex: 'none', width: 2, height: p, borderRadius: 999,
+      background: i < peaks.length * 0.33 ? '#c67139' : '#c0b6a5' } }));
+    return { chunks, wave };
+  }
+}
+</script>
+</body>
+</html>

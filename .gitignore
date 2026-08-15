@@ -9,5 +9,15 @@ Podcast reader UI mockups/
 design_handoff_podcast_reader/
 .DS_Store
 .worktrees/
+.claude/worktrees/
 # Throwaway Expo spike (background audio + lock screen). Not source.
 spikes/
+
+# The Expo app's source is tracked; everything a build generates is not.
+# node_modules and ios/ are hundreds of megabytes and are recreated by
+# `npm install` + `npx expo prebuild` on any machine.
+expo-app/node_modules/
+expo-app/ios/
+expo-app/android/
+expo-app/.expo/
+expo-app/.env
