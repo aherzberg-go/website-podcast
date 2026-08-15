@@ -38,7 +38,7 @@ export type JobSnapshot = {
   error_kind?: ErrorKind;
 };
 
-/** The snapshot plus the id you already had. pollJob attaches it. */
+/** The snapshot plus the id you already had. api.status attaches it. */
 export type Job = JobSnapshot & { job_id: string };
 
 export type Chapter = { title: string; start: number };
@@ -58,10 +58,19 @@ export type Episode = {
 };
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-  });
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    });
+  } catch {
+    // A network-level failure throws the native fetch error ("fetch failed:
+    // UnexpectedException…"), which must never reach the user. The web wraps
+    // this into its OFFLINE sentinel (app.js postJson) — same string as
+    // errors.OFFLINE, and lib/job.ts matches on it to pick the offline card.
+    throw new Error('Server not reachable. Is it still running?');
+  }
   if (!res.ok) {
     // The backend's detail strings are written to be shown verbatim
     // (backend/errors.py). Do not rewrite them, do not translate them.
@@ -93,21 +102,3 @@ export const api = {
   episode: (key: string) => json<Episode>(`/episodes/${key}`),
   remove: (key: string) => json<{ ok: true }>(`/episodes/${key}`, { method: 'DELETE' }),
 };
-
-/** GET /status every second, like the web app. Returns a stop function. */
-export function pollJob(jobId: string, onJob: (job: Job) => void, onFail: (e: Error) => void) {
-  let stopped = false;
-  const tick = async () => {
-    if (stopped) return;
-    try {
-      const job = await api.status(jobId);
-      onJob(job);
-      if (job.state === 'done' || job.state === 'error' || job.state === 'cancelled') return;
-    } catch (e) {
-      onFail(e as Error);
-    }
-    setTimeout(tick, 1000);
-  };
-  tick();
-  return () => { stopped = true; };
-}

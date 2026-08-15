@@ -24,7 +24,9 @@ export const color = {
   // web frontend so an error looks the same in both.
   error: '#c0392b',
   errorInk: '#7d2018',
-  errorFill: '#faeae8',
+  // The design canvas is explicit about the error-card surface: "Fläche
+  // #f4e5dd" (job cards 4e/4f) — not the web's computed color-mix value.
+  errorFill: '#f4e5dd',
 } as const;
 
 export const space = { s1: 4.4, s2: 8.8, s3: 13.2, s4: 17.6, s6: 26.4, s8: 35.2 } as const;

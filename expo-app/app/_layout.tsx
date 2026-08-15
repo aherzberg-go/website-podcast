@@ -5,6 +5,7 @@ import { Caprasimo_400Regular } from '@expo-google-fonts/caprasimo';
 import { Figtree_400Regular, Figtree_600SemiBold } from '@expo-google-fonts/figtree';
 import { StatusBar } from 'expo-status-bar';
 import { color } from '../theme';
+import { useJob } from '../lib/job';
 import { initAudio } from '../lib/player';
 import { usePrefs } from '../lib/prefs';
 
@@ -15,7 +16,7 @@ export default function RootLayout() {
     Figtree_600SemiBold,
   });
 
-  useEffect(() => { initAudio(); usePrefs.getState().restore(); }, []);
+  useEffect(() => { initAudio(); usePrefs.getState().restore(); useJob.getState().restore(); }, []);
   if (!ready) return null;
 
   return (

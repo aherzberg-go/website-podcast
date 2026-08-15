@@ -7,12 +7,31 @@ import type { Language, Persona, Voice } from './api';
 
 const KEY = 'url-zu-podcast:prefs';
 
+// What the app currently offers. restore() checks stored values against
+// these: a value the app no longer offers is IGNORED, never applied blindly —
+// the web rule (app.js restorePrefs), where an unknown radio value would
+// leave nothing checked and start() would read null.value.
+const VOICES: readonly Voice[] = ['Iapetus', 'Umbriel'];
+const LANGUAGES: readonly Language[] = ['de', 'en', 'fr'];
+const PERSONAS: readonly Persona[] = ['voll', 'kurz', 'begeistert'];
+
+const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
+  typeof value === 'string' && (list as readonly string[]).includes(value);
+
 export const PERSONA_LABELS: Record<Persona, string> = {
   voll: 'Ausführlich', kurz: 'Kurzfassung', begeistert: 'Begeistert',
 };
 export const LANGUAGE_LABELS: Record<Language, string> = {
   de: 'Deutsch', en: 'English', fr: 'Français',
 };
+
+// Records stored before personas existed carry an empty persona. Empty means
+// the "Ausführlich" style, never "unknown" (web personaOf, app.js:1418-1420).
+export const personaOf = (e: { persona?: string }): Persona =>
+  (e.persona || 'voll') as Persona;
+
+export const personaLabel = (p: string): string =>
+  PERSONA_LABELS[p as Persona] ?? p;
 
 type State = {
   voice: Voice; language: Language; persona: Persona;
@@ -29,9 +48,29 @@ export const usePrefs = create<State>((set, get) => ({
     const { voice, language, persona, askAbove } = get();
     AsyncStorage.setItem(KEY, JSON.stringify({ voice, language, persona, askAbove }));
   },
+  // Field by field, defaults kept for anything unknown. Applied via the plain
+  // zustand `set`, NOT this store's persisting set(): restoring must not
+  // re-write storage.
   async restore() {
-    const raw = await AsyncStorage.getItem(KEY);
-    if (raw) set(JSON.parse(raw));
+    let stored: unknown;
+    try {
+      const raw = await AsyncStorage.getItem(KEY);
+      if (!raw) return;
+      stored = JSON.parse(raw);
+    } catch {
+      return; // unreadable or not JSON — same as nothing saved
+    }
+    if (typeof stored !== 'object' || stored === null) return;
+    const s = stored as Record<string, unknown>;
+    const patch: Partial<State> = {};
+    if (oneOf(VOICES, s.voice)) patch.voice = s.voice;
+    if (oneOf(LANGUAGES, s.language)) patch.language = s.language;
+    if (oneOf(PERSONAS, s.persona)) patch.persona = s.persona;
+    // Same guard as the web's askAbove(): anything but a positive finite
+    // number means 0 = always ask.
+    const n = s.askAbove;
+    if (typeof n === 'number' && Number.isFinite(n) && n > 0) patch.askAbove = n;
+    set(patch);
   },
 }));
 
