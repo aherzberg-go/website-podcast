@@ -729,7 +729,6 @@ async function poll() {
       // job. Without this the body below would parse as a snapshot with no
       // `state`, renderJob would fall through to the running card, and the
       // poll would never stop — a spinner with no way out but a reload.
-      //
       release();
       renderJob({
         state: 'error', error_kind: 'server', progress: 0,
@@ -1297,9 +1296,8 @@ const ERRORS = {
   },
   // A dropped network and a server that is simply not running both arrive here,
   // and so does a Start that never left the browser, so the wording has to hold
-  // with a job behind it and without one. The middle sentence is the promise
-  // the `online` listener keeps; the last is how you tell the two causes apart,
-  // since a dead server produces no such event and the card just stays.
+  // with a job behind it and without one. It promises no reconnection: this
+  // page lets a job go on the first failed poll and does not come back to it.
   offline: {
     tag: 'Server nicht erreichbar',
     hint: 'Keine Verbindung zum Server. Ein Auftrag, der dort noch lief, läuft '
@@ -1324,10 +1322,10 @@ const ERRORS = {
   },
   server: {
     tag: 'Server-Fehler',
-    hint: 'Der Server hat mehrmals hintereinander mit einem Fehler geantwortet. '
-        + 'Ein Lauf, der schon begonnen hat, läuft dort weiter — ein Neuladen '
-        + 'der Seite nimmt ihn wieder auf. Bleibt es dabei, steht die Ursache '
-        + 'im Log des Servers.',
+    hint: 'Der Server hat mit einem Fehler geantwortet statt mit dem Stand des '
+        + 'Auftrags. Ein Lauf, der schon begonnen hat, läuft dort weiter — '
+        + 'diese Seite verfolgt ihn aber nicht mehr. Schau in der Bibliothek '
+        + 'nach; bleibt es dabei, steht die Ursache im Log des Servers.',
     dismiss: 'Verwerfen',
   },
 };

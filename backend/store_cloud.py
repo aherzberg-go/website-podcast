@@ -158,6 +158,10 @@ def delete(key: str) -> None:
     # reach it again — it is billed forever and invisible. This order can instead
     # leave a record whose audio is gone, which the library still shows and a
     # second delete finishes off.
+    #
+    # So a bucket error propagates with the record still there, and DELETE
+    # answers 500 rather than reporting a delete that only half happened. The
+    # row staying put is the honest outcome: clicking Löschen again is the fix.
     blob = _blob(key)
     if blob.exists():
         blob.delete()
