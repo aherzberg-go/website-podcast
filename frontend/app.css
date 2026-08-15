@@ -313,6 +313,13 @@
                 max-width: 620px; }
 .player-sub { margin: 0 0 var(--space-6); font-size: 13px;
               color: var(--color-neutral-600); }
+/* Underlined rather than coloured: the sub-line is quiet by design, and the
+   accent would pull the eye off the title right above it. The vertical padding
+   is for a thumb — on an inline element it grows the hit area without moving
+   the line, which at 13px would otherwise be a 16px-tall target. */
+.player-source { color: inherit; text-decoration: underline;
+                 text-underline-offset: 2px; padding-block: 8px; }
+.player-source:hover { color: var(--color-accent-700); }
 
 .player-body { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8);
                margin-top: var(--space-6); }

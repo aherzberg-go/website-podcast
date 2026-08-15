@@ -1898,8 +1898,24 @@ function renderPlayer(episode) {
 
   const title = el('h1', 'player-title', episode.title || episode.host || 'Ohne Titel');
   const fetched = longDate(episode.created);
-  const sub = el('p', 'player-sub',
-    [episode.host, fetched && `abgerufen am ${fetched}`].filter(Boolean).join(' · '));
+  const sub = el('p', 'player-sub');
+  if (episode.url) {
+    // The way back to the article this was made from. A new tab, because the
+    // episode is very likely playing. Safe as an href without escaping:
+    // POST /process refuses anything that is not http:// or https://, so no
+    // record can hold a javascript: URL.
+    const source = el('a', 'player-source', episode.host || episode.url);
+    source.href = episode.url;
+    source.target = '_blank';
+    source.rel = 'noopener noreferrer';
+    sub.append(source);
+  } else if (episode.host) {
+    sub.append(el('span', null, episode.host));
+  }
+  if (fetched) {
+    const when = `abgerufen am ${fetched}`;
+    sub.append(el('span', null, sub.hasChildNodes() ? ` · ${when}` : when));
+  }
 
   const card = el('div', 'card player');
   card.append(waveform(episode.peaks));
