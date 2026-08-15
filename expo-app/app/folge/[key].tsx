@@ -9,16 +9,15 @@
 // there is a NOT IN THE RECORD note instead of an invented field.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Share, Text, View, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronLeft, Clock, Share2, Play, Pause } from 'lucide-react-native';
+import { ChevronLeft, Play, Pause } from 'lucide-react-native';
 import { api, type Chapter, type Episode } from '../../lib/api';
 import { clock, usePlayer } from '../../lib/player';
 import { color, radius, space } from '../../theme';
 import Waveform from '../../components/Waveform';
 
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
-const SLEEP_MINUTES = [15, 30, 45] as const;
 
 export default function Folge() {
   const { key } = useLocalSearchParams<{ key: string }>();
@@ -26,7 +25,6 @@ export default function Folge() {
   const [episode, setEpisode] = useState<Episode | null>(null);
   const [tab, setTab] = useState<'kapitel' | 'text'>('kapitel');
   const [scrub, setScrub] = useState<number | null>(null);
-  const [sleep, setSleep] = useState<number | null>(null);   // minutes left, client-only
   const { episode: loaded, playing, position, speed, load, toggle, seekTo, skip, setSpeed } = usePlayer();
 
   useEffect(() => { api.episode(key).then(setEpisode); }, [key]);
@@ -68,7 +66,7 @@ export default function Folge() {
             position={at}
             duration={episode.duration}
             onScrub={setScrub}
-            onSeek={(sec) => { if (!isThisOne) load(episode); seekTo(sec); }}
+            onSeek={async (sec) => { if (!isThisOne) { await load(episode); } seekTo(sec); }}
           />
           <View style={s.timeRow}>
             <Text style={s.time}>{clock(at)}</Text>
@@ -95,11 +93,8 @@ export default function Folge() {
             </Pressable>
           </View>
 
-          {/* Second row: three real controls, all 36 tall pills.
-              Speed cycles on tap — four values, one tap each, no menu.
-              Sleep cycles off → 15 → 30 → 45 → off and shows the minutes left.
-              Share hands out episode.url, not the audio: the article is the
-              thing another person can open. */}
+          {/* Second row: the speed pill, 36 tall.
+              Speed cycles on tap — four values, one tap each, no menu. */}
           <View style={s.toolRow}>
             <Pressable
               onPress={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed as 1) + 1) % SPEEDS.length])}
@@ -108,22 +103,6 @@ export default function Folge() {
               <Text style={[s.toolLabel, s.toolLabelHeading, speed !== 1 && s.toolLabelOn]}>
                 {String(speed).replace('.', ',')}×
               </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setSleep(sleep === null ? SLEEP_MINUTES[0]
-                : sleep === 15 ? 30 : sleep === 30 ? 45 : null)}
-              style={[s.tool, sleep !== null && s.toolOn]}
-            >
-              <Clock color={sleep !== null ? color.accent800 : color.neutral800} size={14} strokeWidth={2.2} />
-              <Text style={[s.toolLabel, sleep !== null && s.toolLabelOn]}>
-                {sleep === null ? 'Timer' : `${sleep} min`}
-              </Text>
-            </Pressable>
-
-            <Pressable onPress={() => Share.share({ url: episode.url, message: episode.title })} style={s.tool}>
-              <Share2 color={color.neutral800} size={14} strokeWidth={2.2} />
-              <Text style={s.toolLabel}>Teilen</Text>
             </Pressable>
           </View>
         </View>
@@ -150,7 +129,7 @@ export default function Folge() {
               return (
                 <Pressable
                   key={`${c.start}-${i}`}
-                  onPress={() => { if (!isThisOne) load(episode); seekTo(c.start); }}
+                  onPress={async () => { if (!isThisOne) { await load(episode); } seekTo(c.start); }}
                   style={[s.chapter, i === chapters.length - 1 && { borderBottomWidth: 0 }]}
                 >
                   <Text style={[s.chapterTime, on && s.chapterOn]}>{clock(c.start)}</Text>

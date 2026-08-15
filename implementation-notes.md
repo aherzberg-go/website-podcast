@@ -19,6 +19,43 @@ taken and recorded under **Deviations** below.
 
 ## Deviations
 
+### D-Expo-1 — Expo port, decisions the user would notice (2026-08-16, wave 1)
+
+Work: `docs/superpowers/plans/2026-08-15-expo-mobile-port.md`. **User-visible
+deviations from the mobile web app, decided at plan time:**
+
+- **No "MP3 laden" button anywhere in the app** (done card, player). A native
+  download needs the whole offline-downloads machinery the owner put out of
+  scope; the web app keeps its links.
+- **No offline pre-check before submitting a URL.** The web checks
+  `navigator.onLine` and shows "Keine Internetverbindung." before sending; the
+  app has no equivalent signal without a new dependency, so an offline submit
+  surfaces as the (identical-looking) offline error card after the request
+  fails instead of before it is sent.
+- **Delete confirmation is a native alert**, not the web's styled dialog —
+  same copy, same server-first behavior.
+- **The unknown-state card's hint is reworded** ("ein Update der App" instead
+  of "ein Neuladen der Seite") because an app cannot reload a page.
+- Process note: subagents do not commit; the orchestrator commits per wave, so
+  task-level commits from the plan are folded into wave commits.
+
+### D0 — Mobile auth handoff answered, not built (2026-08-15)
+
+**Plan expectation:** `specs/2026-08-15-mobile-auth-handoff.md` is a research
+task; it explicitly forbids implementing until the owner picks an option.
+**What happened:** produced
+`specs/2026-08-15-mobile-auth-recommendation.md`. No change to `deploy.sh`, the
+backend, or the cloud project. **No user-visible behaviour changed.**
+**Two decisions the handoff did not anticipate, logged because they change what
+the eventual build looks like:** (1) the recommended route is IAP's
+`programmaticClients` allowlist, which is not one of the three options the
+handoff listed — it avoids creating a custom OAuth brand entirely; (2) the
+handoff's "Cloud Run IAM directly" option was dropped as unbuildable rather than
+compared on effort, because a user-obtained ID token can never carry the service
+URL as its audience, so it would require a service account key inside the app.
+**Left unverified on purpose:** the allowlist was not written to the live IAP
+resource — that is a deployment change awaiting the owner's decision.
+
 ### D1 — No git worktree
 
 **Plan/skill expectation:** work in an isolated git worktree.

@@ -88,13 +88,27 @@ export default function Waveform({
 
   const bars = Math.max(1, Math.floor((width + GAP) / PITCH));
   const values = resample(peaks, bars);
-  const stripWidth = bars * PITCH - GAP;
+
+  // The PanResponder is created ONCE (useRef below), so its handlers close
+  // over the first render forever — when width was still 0 and every tap
+  // mapped past the 3pt strip and seeked to the end. Everything the handlers
+  // need therefore goes through refs, refreshed on every render, and is read
+  // at CALL time, never captured.
+  const durationRef = useRef(duration);
+  const seekRef = useRef(onSeek);
+  const scrubRef = useRef(onScrub);
+  durationRef.current = duration;
+  seekRef.current = onSeek;
+  scrubRef.current = onScrub;
 
   const secondsAt = (x: number) => {
-    if (!duration) return 0;
+    const d = durationRef.current;
+    if (!d) return 0;
+    const liveBars = Math.max(1, Math.floor((widthRef.current + GAP) / PITCH));
+    const stripWidth = liveBars * PITCH - GAP;
     if (x <= 0) return 0;
-    if (x >= stripWidth) return Math.max(0, duration - 0.25);
-    return (x / stripWidth) * duration;
+    if (x >= stripWidth) return Math.max(0, d - 0.25);
+    return (x / stripWidth) * d;
   };
 
   const pan = useRef(
@@ -104,14 +118,14 @@ export default function Waveform({
       onPanResponderMove: (e) => {
         const s = secondsAt(e.nativeEvent.locationX);
         setDragAt(s);
-        onScrub?.(s);
+        scrubRef.current?.(s);
       },
       onPanResponderRelease: (e) => {
-        onSeek(secondsAt(e.nativeEvent.locationX));
+        seekRef.current(secondsAt(e.nativeEvent.locationX));
         setDragAt(null);
-        onScrub?.(null);
+        scrubRef.current?.(null);
       },
-      onPanResponderTerminate: () => { setDragAt(null); onScrub?.(null); },
+      onPanResponderTerminate: () => { setDragAt(null); scrubRef.current?.(null); },
     }),
   ).current;
 

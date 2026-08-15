@@ -1,44 +1,43 @@
-// Aufnehmen — variant 2b: the clipboard is read on focus and offered as a
-// card; the field stays for everything else.
+// Aufnehmen — stopgap: URL field plus a Start button. Wave 3 rewrites this
+// screen around a job store (job card, prefs sheet, clipboard offer).
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
-import { useFocusEffect } from 'expo-router';
 import { api, pollJob, type Job } from '../../lib/api';
 import { prefsLine, usePrefs } from '../../lib/prefs';
-import { color, radius, space, hit, type as t } from '../../theme';
+import { color, font, radius, space, hit, type as t } from '../../theme';
 import Sheet from '../../components/Sheet';
 import CostSheet from '../../components/CostSheet';
 
 export default function Aufnehmen() {
   const prefs = usePrefs();
   const [url, setUrl] = useState('');
-  const [clip, setClip] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
-  const stop = useRef<() => void>();
-
-  // The step a browser cannot offer. Only http(s), and never overwrite what
-  // the user has already typed.
-  useFocusEffect(useCallback(() => {
-    (async () => {
-      const text = (await Clipboard.getStringAsync()).trim();
-      setClip(/^https?:\/\//.test(text) && text !== url ? text : null);
-    })();
-  }, [url]));
+  const stop = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => () => stop.current?.(), []);
 
   async function start(target: string) {
-    const { job_id } = await api.process({
-      url: target, voice: prefs.voice, language: prefs.language, persona: prefs.persona,
-      confirm: true,   // park before paying — CostSheet releases it
-    });
-    stop.current = pollJob(job_id, setJob, () => {});
+    setFormError(null);
+    try {
+      const { job_id } = await api.process({
+        url: target, voice: prefs.voice, language: prefs.language, persona: prefs.persona,
+        confirm: true,   // park before paying — CostSheet releases it
+      });
+      stop.current = pollJob(job_id, setJob, () => {});
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : String(e));
+    }
   }
 
-  const busy = job?.state === 'running' || job?.state === 'pending';
+  function submit() {
+    const target = url.trim();
+    if (target && !busy) start(target);
+  }
+
+  const busy = job?.state === 'running' || job?.state === 'pending' || job?.state === 'awaiting';
 
   return (
     <View style={{ flex: 1, paddingHorizontal: space.s4, paddingTop: 8 }}>
@@ -47,25 +46,17 @@ export default function Aufnehmen() {
         Artikel einfügen, zuhören. Fertige Folgen bleiben gespeichert.
       </Text>
 
-      {clip && !busy && (
-        <View style={{ marginTop: space.s4, padding: space.s4, borderRadius: radius.card, backgroundColor: color.surface }}>
-          <Text style={[t.meta, { color: color.accent700, letterSpacing: 0.2 }]}>IN DER ZWISCHENABLAGE</Text>
-          <Text numberOfLines={2} style={[t.title, { fontSize: 17, marginTop: 6 }]}>{clip}</Text>
-          <Pressable onPress={() => start(clip)} style={primary}>
-            <Text style={primaryLabel}>Diesen Artikel aufnehmen</Text>
-          </Pressable>
-        </View>
-      )}
-
       <TextInput
         value={url}
-        onChangeText={setUrl}
+        onChangeText={(v) => { setUrl(v); setFormError(null); }}
         editable={!busy}
         placeholder="https://…"
         placeholderTextColor={color.neutral500}
         inputMode="url"
         autoCapitalize="none"
         autoCorrect={false}
+        returnKeyType="go"
+        onSubmitEditing={submit}
         style={{
           marginTop: space.s4, minHeight: hit.primary, paddingHorizontal: 18, fontSize: 16,
           backgroundColor: busy ? color.neutral200 : color.neutral100,
@@ -73,6 +64,14 @@ export default function Aufnehmen() {
           opacity: busy ? 0.7 : 1,
         }}
       />
+
+      {formError && (
+        <Text style={[t.note, { color: color.error, marginTop: space.s2 }]}>{formError}</Text>
+      )}
+
+      <Pressable disabled={busy} onPress={submit} style={[primary, { opacity: busy ? 0.45 : 1 }]}>
+        <Text style={primaryLabel}>Start</Text>
+      </Pressable>
 
       <Pressable disabled={busy} onPress={() => setPrefsOpen(true)}
         style={{ flexDirection: 'row', alignItems: 'center', minHeight: hit.min, marginTop: space.s3, opacity: busy ? 0.45 : 1 }}>
@@ -92,6 +91,7 @@ export default function Aufnehmen() {
 
       <Sheet open={prefsOpen} onClose={() => setPrefsOpen(false)} title="Feineinstellung">
         {/* three full-width segmented controls, 46px options — see design 1g */}
+        <Text style={{ ...t.note, color: color.neutral600 }}>Kommt gleich — Stimme, Sprache, Stil.</Text>
       </Sheet>
 
       {job?.state === 'awaiting' && (
@@ -105,4 +105,4 @@ const primary = {
   marginTop: space.s4, minHeight: hit.primary, borderRadius: radius.pill,
   backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center',
 } as const;
-const primaryLabel = { fontFamily: 'Caprasimo_400Regular', fontSize: 16, color: color.bg } as const;
+const primaryLabel = { fontFamily: font.heading, fontSize: 16, color: color.bg } as const;

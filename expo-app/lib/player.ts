@@ -106,10 +106,4 @@ function writePosition(key: string, seconds: number) {
   }, 5000);
 }
 
-export const clock = (s: number) => {
-  const m = Math.floor(s / 60), r = Math.floor(s % 60);
-  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-};
-
-export const euro = (n: number) =>
-  new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
+export { clock, euro } from './format';
