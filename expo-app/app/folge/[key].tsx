@@ -13,8 +13,9 @@ import { Pressable, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Play, Pause } from 'lucide-react-native';
 import { api, type Chapter, type Episode } from '../../lib/api';
-import { clock, usePlayer } from '../../lib/player';
-import { color, radius, space } from '../../theme';
+import { clock, longDate } from '../../lib/format';
+import { usePlayer } from '../../lib/player';
+import { color, font, radius, space } from '../../theme';
 import Waveform from '../../components/Waveform';
 
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
@@ -58,7 +59,7 @@ export default function Folge() {
           <Text style={[s.tag, s.tagNeutral]}>{clock(episode.duration)}</Text>
         </View>
         <Text style={s.title}>{episode.title}</Text>
-        <Text style={s.sub}>{episode.host} · {new Date(episode.created).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })}</Text>
+        <Text style={s.sub}>{episode.host} · {longDate(episode.created)}</Text>
 
         <View style={s.card}>
           <Waveform
@@ -100,7 +101,7 @@ export default function Folge() {
               onPress={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed as 1) + 1) % SPEEDS.length])}
               style={[s.tool, speed !== 1 && s.toolOn]}
             >
-              <Text style={[s.toolLabel, s.toolLabelHeading, speed !== 1 && s.toolLabelOn]}>
+              <Text style={[s.toolLabel, speed !== 1 && s.toolLabelOn]}>
                 {String(speed).replace('.', ',')}×
               </Text>
             </Pressable>
@@ -198,15 +199,14 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
 
-  toolRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s2, marginTop: 4 },
+  toolRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   tool: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
     minHeight: 36, paddingHorizontal: 14, borderRadius: 999,
     borderWidth: 1, borderColor: color.divider,
   },
   toolOn: { backgroundColor: color.accent100, borderColor: color.accent200 },
-  toolLabel: { fontFamily: 'Figtree_400Regular', fontSize: 12.5, color: color.neutral800 },
-  toolLabelHeading: { fontFamily: 'Caprasimo_400Regular', fontSize: 13, color: color.text },
+  toolLabel: { fontFamily: font.heading, fontSize: 13, color: color.text },
   toolLabelOn: { color: color.accent800 },
 
   seg: {

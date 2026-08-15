@@ -4,14 +4,18 @@
 import { Alert, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api, type Episode } from '../lib/api';
-import { clock, usePlayer } from '../lib/player';
-import { color, radius, space, type as t } from '../theme';
+import { clock } from '../lib/format';
+import { usePlayer } from '../lib/player';
+import { color, hit, radius, space, type as t } from '../theme';
 import { Icon } from './Icon';
 
 export default function EpisodeRow({ episode, onDeleted }: { episode: Episode; onDeleted: () => void }) {
   const router = useRouter();
-  const { episode: current, playing, load, toggle } = usePlayer();
-  const isCurrent = current?.key === episode.key;
+  // Narrow subscriptions: position ticks several times a second while audio
+  // plays, and a whole-store subscription would re-render every row per tick.
+  const isCurrent = usePlayer((s) => s.episode?.key === episode.key);
+  const playing = usePlayer((s) => s.playing);
+  const { load, toggle } = usePlayer.getState();
 
   function confirmDelete() {
     Alert.alert('Folge löschen?', 'Beim nächsten Mal muss sie wieder synthetisiert werden.', [
@@ -44,7 +48,7 @@ export default function EpisodeRow({ episode, onDeleted }: { episode: Episode; o
       </Pressable>
       <Pressable
         onPress={confirmDelete}
-        style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+        style={{ minWidth: hit.min, minHeight: hit.min, alignItems: 'center', justifyContent: 'center' }}
       >
         <Icon name="trash" color={color.neutral600} size={20} />
       </Pressable>

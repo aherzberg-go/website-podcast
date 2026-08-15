@@ -38,6 +38,11 @@ deviations from the mobile web app, decided at plan time:**
   of "ein Neuladen der Seite") because an app cannot reload a page.
 - Process note: subagents do not commit; the orchestrator commits per wave, so
   task-level commits from the plan are folded into wave commits.
+- Dependency note (wave-1 simplify): `react-native-reanimated`,
+  `react-native-gesture-handler` and `react-native-worklets` were removed from
+  the app's own dependencies (nothing imports them) but still ship in every
+  build — expo-router pulls them in transitively. Removing them for real means
+  leaving expo-router; not worth it.
 
 ### D0 — Mobile auth handoff answered, not built (2026-08-15)
 

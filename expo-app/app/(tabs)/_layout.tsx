@@ -1,11 +1,14 @@
 import { Tabs } from 'expo-router';
-import { View } from 'react-native';
+import { View, type ColorValue } from 'react-native';
 import { color, font } from '../../theme';
 import MiniPlayer from '../../components/MiniPlayer';
 import { Icon } from '../../components/Icon';
 
 // Three tabs — variant 3b of the design: Nutzung lives inside Einstellungen.
 // Swap the third tab here if you pick 3a.
+const tabIcon = (name: 'library' | 'link' | 'sliders') =>
+  ({ color, size }: { color: ColorValue; size: number }) => <Icon name={name} color={color as string} size={size} />;
+
 export default function TabLayout() {
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -23,9 +26,9 @@ export default function TabLayout() {
           tabBarLabelStyle: { fontFamily: font.body, fontSize: 10.5 },
         }}
       >
-        <Tabs.Screen name="index" options={{ title: 'Bibliothek', tabBarIcon: ({ color, size }) => <Icon name="library" color={color as string} size={size} /> }} />
-        <Tabs.Screen name="aufnehmen" options={{ title: 'Aufnehmen', tabBarIcon: ({ color, size }) => <Icon name="link" color={color as string} size={size} /> }} />
-        <Tabs.Screen name="einstellungen" options={{ title: 'Einstellungen', tabBarIcon: ({ color, size }) => <Icon name="sliders" color={color as string} size={size} /> }} />
+        <Tabs.Screen name="index" options={{ title: 'Bibliothek', tabBarIcon: tabIcon('library') }} />
+        <Tabs.Screen name="aufnehmen" options={{ title: 'Aufnehmen', tabBarIcon: tabIcon('link') }} />
+        <Tabs.Screen name="einstellungen" options={{ title: 'Einstellungen', tabBarIcon: tabIcon('sliders') }} />
       </Tabs>
       {/* Docked above the tab bar, outside the navigator, so a tab switch
           cannot unmount it. Same reason the web app keeps <audio> outside

@@ -3,7 +3,7 @@
 // "Fertig" that only closes — every change has already applied.
 
 import { Modal, Pressable, Text, View, useWindowDimensions } from 'react-native';
-import { color, radius, space, type as t } from '../theme';
+import { color, font, radius, space, type as t } from '../theme';
 
 export default function Sheet({ open, onClose, title, children }: {
   open: boolean; onClose: () => void; title: string; children: React.ReactNode;
@@ -20,7 +20,7 @@ export default function Sheet({ open, onClose, title, children }: {
         <View style={{ flexDirection: 'row', alignItems: 'baseline', marginBottom: space.s4 }}>
           <Text style={t.h2}>{title}</Text>
           <Pressable onPress={onClose} style={{ marginLeft: 'auto', minHeight: 36, paddingHorizontal: 12, justifyContent: 'center' }}>
-            <Text style={{ fontFamily: 'Caprasimo_400Regular', fontSize: 14, color: color.accent }}>Fertig</Text>
+            <Text style={{ fontFamily: font.heading, fontSize: 14, color: color.accent }}>Fertig</Text>
           </Pressable>
         </View>
         {children}

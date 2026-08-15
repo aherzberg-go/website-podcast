@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, Text, View, Pressable, ScrollView } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { api, type Episode } from '../../lib/api';
+import { hoursAndMinutes, megabytes } from '../../lib/format';
 import { color, space, type as t } from '../../theme';
 import EpisodeRow from '../../components/EpisodeRow';
 
@@ -22,7 +23,7 @@ export default function Bibliothek() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const total = episodes.reduce((n, e) => n + e.duration, 0);
-  const mb = episodes.reduce((n, e) => n + e.size_bytes, 0) / 1e6;
+  const bytes = episodes.reduce((n, e) => n + e.size_bytes, 0);
 
   return (
     <FlatList
@@ -34,7 +35,7 @@ export default function Bibliothek() {
         <View style={{ paddingTop: 8 }}>
           <Text style={[t.h1, { color: color.text }]}>Bibliothek</Text>
           <Text style={[t.meta, { color: color.neutral600, marginTop: 4 }]}>
-            {episodes.length} Folgen · {Math.floor(total / 3600)} h {Math.round((total % 3600) / 60)} min · {Math.round(mb)} MB
+            {episodes.length} Folgen · {hoursAndMinutes(total)} · {megabytes(bytes)}
           </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: space.s2, paddingVertical: space.s3 }}>

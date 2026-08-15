@@ -3,7 +3,8 @@
 
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { clock, usePlayer } from '../lib/player';
+import { clock } from '../lib/format';
+import { usePlayer } from '../lib/player';
 import { color, radius, space, type as t } from '../theme';
 
 export default function MiniPlayer() {

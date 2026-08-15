@@ -47,6 +47,10 @@ import { color } from '../theme';
 const BAR = 3;
 const GAP = 2;
 const PITCH = BAR + GAP;
+// One formula for the strip geometry: render and the gesture handlers must
+// never disagree about where a bar sits.
+const barsFor = (w: number) => Math.max(1, Math.floor((w + GAP) / PITCH));
+const stripWidthFor = (w: number) => barsFor(w) * PITCH - GAP;
 const MIN_H = 10;
 const MAX_H = 40;
 const FALLBACK_PEAK = 50;
@@ -86,7 +90,7 @@ export default function Waveform({
   const [dragAt, setDragAt] = useState<number | null>(null);
   const widthRef = useRef(0);
 
-  const bars = Math.max(1, Math.floor((width + GAP) / PITCH));
+  const bars = barsFor(width);
   const values = resample(peaks, bars);
 
   // The PanResponder is created ONCE (useRef below), so its handlers close
@@ -104,8 +108,7 @@ export default function Waveform({
   const secondsAt = (x: number) => {
     const d = durationRef.current;
     if (!d) return 0;
-    const liveBars = Math.max(1, Math.floor((widthRef.current + GAP) / PITCH));
-    const stripWidth = liveBars * PITCH - GAP;
+    const stripWidth = stripWidthFor(widthRef.current);
     if (x <= 0) return 0;
     if (x >= stripWidth) return Math.max(0, d - 0.25);
     return (x / stripWidth) * d;

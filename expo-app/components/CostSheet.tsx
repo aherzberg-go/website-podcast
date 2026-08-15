@@ -4,7 +4,7 @@
 
 import { Pressable, Text, View } from 'react-native';
 import Sheet from './Sheet';
-import { euro } from '../lib/player';
+import { euro } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import type { Job } from '../lib/api';
 import { color, radius, space, hit, type as t } from '../theme';

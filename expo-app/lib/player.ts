@@ -106,4 +106,3 @@ function writePosition(key: string, seconds: number) {
   }, 5000);
 }
 
-export { clock, euro } from './format';
