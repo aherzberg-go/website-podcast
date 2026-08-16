@@ -13,11 +13,13 @@ import { Pressable, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Play, Pause } from 'lucide-react-native';
 import { api, type Chapter, type Episode } from '../../lib/api';
-import { LANGUAGE_LABELS } from '../../lib/prefs';
+import { languageTag } from '../../lib/prefs';
 import { clock, longDate } from '../../lib/format';
 import { useJob } from '../../lib/job';
 import { SPEEDS, useEpisodePosition, usePlayer, useTransportBusy } from '../../lib/player';
 import { color, font, opacity, radius, space } from '../../theme';
+import Button from '../../components/Button';
+import Tag from '../../components/Tag';
 import Waveform from '../../components/Waveform';
 
 export default function Folge() {
@@ -56,6 +58,7 @@ export default function Folge() {
 
   if (!episode) return null;
   const remaining = Math.max(0, episode.duration - at);
+  const lang = languageTag(episode.language);
 
   // Every control acts on this episode, so any of them starting it is enough
   // (web seekHere, app.js:1762-1765). Seeking an episode that is not loaded
@@ -76,10 +79,13 @@ export default function Folge() {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.s4, paddingBottom: 60 }}>
+        {/* The language wears its own tint from languageTag — an English or
+            French episode must not wear the German green here while the
+            library row gets it right. Voice and duration stay neutral. */}
         <View style={s.tagRow}>
-          <Text style={[s.tag, s.tagAccent2]}>{LANGUAGE_LABELS[episode.language] ?? episode.language}</Text>
-          <Text style={[s.tag, s.tagNeutral]}>{episode.voice}</Text>
-          <Text style={[s.tag, s.tagNeutral]}>{clock(episode.duration)}</Text>
+          <Tag label={lang.label} bg={lang.bg} ink={lang.ink} />
+          <Tag label={episode.voice} bg={color.neutral100} ink={color.neutral800} />
+          <Tag label={clock(episode.duration)} bg={color.neutral100} ink={color.neutral800} />
         </View>
         <Text style={s.title}>{episode.title}</Text>
         <Text style={s.sub}>{episode.host} · {longDate(episode.created)}</Text>
@@ -183,17 +189,18 @@ export default function Folge() {
             the web's order (location.hash, then start). No approval UI here:
             a forced job always parks at awaiting, so the sheet appears by
             itself on the Aufnehmen screen. */}
-        <Pressable
-          onPress={() => {
-            router.push('/aufnehmen');
-            // The param mapping (incl. pre-persona records → voll) lives in
-            // the store; forced is the one flag this button owns.
-            void useJob.getState().startFrom(episode, true);
-          }}
-          style={s.resynth}
-        >
-          <Text style={s.resynthLabel}>Neu synthetisieren</Text>
-        </Pressable>
+        <View style={{ marginTop: space.s6 }}>
+          <Button
+            variant="ghost"
+            label="Neu synthetisieren"
+            onPress={() => {
+              router.push('/aufnehmen');
+              // The param mapping (incl. pre-persona records → voll) lives in
+              // the store; forced is the one flag this button owns.
+              void useJob.getState().startFrom(episode, true);
+            }}
+          />
+        </View>
       </ScrollView>
     </View>
   );
@@ -215,36 +222,32 @@ function SkipGlyph({ seconds, back }: { seconds: number; back?: boolean }) {
 // Imported separately to keep the glyph readable.
 import { RotateCcw as RotateCcwIcon, RotateCw as RotateCwIcon } from 'lucide-react-native';
 
-
 const s = StyleSheet.create({
   navRow: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
   navBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 
   tagRow: { flexDirection: 'row', gap: space.s2, marginBottom: space.s3 },
-  tag: { fontFamily: 'Figtree_400Regular', fontSize: 11, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
-  tagAccent2: { backgroundColor: color.a2_100, color: color.a2_800 },
-  tagNeutral: { backgroundColor: color.neutral100, color: color.neutral800 },
 
-  title: { fontFamily: 'Caprasimo_400Regular', fontSize: 26, lineHeight: 28.6, letterSpacing: -0.4, color: color.text },
-  sub: { fontFamily: 'Figtree_400Regular', fontSize: 12.5, color: color.neutral600, marginTop: 6, marginBottom: space.s4 },
+  title: { fontFamily: font.heading, fontSize: 26, lineHeight: 28.6, letterSpacing: -0.4, color: color.text },
+  sub: { fontFamily: font.body, fontSize: 12.5, color: color.neutral600, marginTop: 6, marginBottom: space.s4 },
 
   card: { padding: space.s4, borderRadius: radius.card, backgroundColor: color.surface, gap: space.s3 },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
-  time: { fontFamily: 'Figtree_400Regular', fontSize: 11.5, color: color.neutral700, fontVariant: ['tabular-nums'] },
+  time: { fontFamily: font.body, fontSize: 11.5, color: color.neutral700, fontVariant: ['tabular-nums'] },
 
   transport: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s6 },
   dim: { opacity: opacity.disabled },
   skip: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  skipNumber: { position: 'absolute', fontFamily: 'Figtree_600SemiBold', fontSize: 8.5, color: color.neutral800, marginTop: 1 },
+  skipNumber: { position: 'absolute', fontFamily: font.bodySemi, fontSize: 8.5, color: color.neutral800, marginTop: 1 },
   play: {
-    width: 66, height: 66, borderRadius: 999, backgroundColor: color.accent,
+    width: 66, height: 66, borderRadius: radius.pill, backgroundColor: color.accent,
     alignItems: 'center', justifyContent: 'center',
   },
 
   toolRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   tool: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    minHeight: 36, paddingHorizontal: 14, borderRadius: 999,
+    minHeight: 36, paddingHorizontal: 14, borderRadius: radius.pill,
     borderWidth: 1, borderColor: color.divider,
   },
   toolOn: { backgroundColor: color.accent100, borderColor: color.accent200 },
@@ -253,27 +256,23 @@ const s = StyleSheet.create({
 
   seg: {
     flexDirection: 'row', marginTop: space.s6, padding: 3,
-    borderRadius: 999, backgroundColor: color.neutral200,
+    borderRadius: radius.pill, backgroundColor: color.neutral200,
   },
-  segOpt: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 999 },
+  segOpt: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
   segOptOn: { backgroundColor: color.bg },
-  segLabel: { fontFamily: 'Figtree_400Regular', fontSize: 13.5, color: color.neutral700 },
-  segLabelOn: { fontFamily: 'Figtree_600SemiBold', color: color.text },
+  segLabel: { fontFamily: font.body, fontSize: 13.5, color: color.neutral700 },
+  segLabelOn: { fontFamily: font.bodySemi, color: color.text },
 
   chapter: {
     flexDirection: 'row', alignItems: 'center', gap: space.s3,
     paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: color.divider,
   },
-  chapterTime: { fontFamily: 'Figtree_400Regular', fontSize: 14, color: color.neutral600, fontVariant: ['tabular-nums'] },
-  chapterTitle: { fontFamily: 'Figtree_400Regular', fontSize: 14, color: color.text, flexShrink: 1 },
-  chapterOn: { fontFamily: 'Figtree_600SemiBold', color: color.accent700 },
+  chapterTime: { fontFamily: font.body, fontSize: 14, color: color.neutral600, fontVariant: ['tabular-nums'] },
+  chapterTitle: { fontFamily: font.body, fontSize: 14, color: color.text, flexShrink: 1 },
+  chapterOn: { fontFamily: font.bodySemi, color: color.accent700 },
 
   transcript: {
-    fontFamily: 'Figtree_400Regular', fontSize: 14, lineHeight: 24.5,
+    fontFamily: font.body, fontSize: 14, lineHeight: 24.5,
     color: color.neutral800, marginTop: space.s4,
   },
-
-  // Ghost button: no background, no border — just the accent label.
-  resynth: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: space.s6 },
-  resynthLabel: { fontFamily: font.heading, fontSize: 15, color: color.accent700 },
 });

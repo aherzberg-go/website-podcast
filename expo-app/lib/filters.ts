@@ -3,9 +3,9 @@
 // web kept `activeFilter` as module state, here the active filter is an
 // argument so the screen owns its own selection.
 
-import type { Episode, Language } from './api';
+import type { Episode } from './api';
 import { count, hoursAndMinutes, megabytes } from './format';
-import { LANGUAGE_LABELS, personaLabel, personaOf } from './prefs';
+import { languageTag, personaLabel, personaOf } from './prefs';
 import { positionOf } from './positions';
 
 export type Filter = {
@@ -14,9 +14,16 @@ export type Filter = {
   label: string;
 };
 
-// Unknown code → the code itself (web languageTag, app.js:1405-1407).
-const languageLabel = (code: string): string =>
-  LANGUAGE_LABELS[code as Language] ?? code;
+/* Chips are compared by what they filter on, not by label or identity —
+   filtersFor() builds fresh objects on every fetch. filterId doubles as the
+   list key. */
+export const filterId = (f: Filter): string => `${f.kind}:${f.value}`;
+export const sameFilter = (a: Filter, b: Filter): boolean =>
+  a.kind === b.kind && a.value === b.value;
+
+// The chip label is the tag table's label — one fallback rule (unknown code →
+// the code itself), owned by prefs.languageTag.
+const languageLabel = (code: string): string => languageTag(code).label;
 
 /* Alle · Ungehört · one chip per language, voice and style present. Derived
    from the list rather than from the static tables: a filter for a language

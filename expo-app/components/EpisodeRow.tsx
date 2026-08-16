@@ -11,17 +11,10 @@ import { useRouter } from 'expo-router';
 import type { Episode } from '../lib/api';
 import { clock, shortDate } from '../lib/format';
 import { useEpisodePosition, usePlayer, useTransportBusy } from '../lib/player';
-import { LANGUAGE_LABELS, personaLabel, personaOf } from '../lib/prefs';
+import { languageTag, personaLabel, personaOf } from '../lib/prefs';
 import { color, hit, opacity, radius, space, type as t } from '../theme';
 import { Icon } from './Icon';
-
-// The web's tag classes as colors (REC-LIB §3): de = tag-accent-2,
-// en = tag-accent, fr and anything unknown = tag-neutral.
-function languageTint(code: string): { bg: string; ink: string } {
-  if (code === 'de') return { bg: color.a2_100, ink: color.a2_800 };
-  if (code === 'en') return { bg: color.accent100, ink: color.accent800 };
-  return { bg: color.neutral200, ink: color.neutral800 };
-}
+import Tag from './Tag';
 
 export default function EpisodeRow({ episode, onDelete }: {
   episode: Episode;
@@ -45,8 +38,9 @@ export default function EpisodeRow({ episode, onDelete }: {
   const meta = [personaLabel(personaOf(episode)), shortDate(episode.created), episode.voice]
     .filter(Boolean)
     .join(' · ');
-  const language = LANGUAGE_LABELS[episode.language] ?? episode.language;
-  const tint = languageTint(episode.language);
+  // Label and colors in one lookup (web LANGUAGE_TAGS via languageTag), so
+  // this row and the player's tag row cannot disagree.
+  const lang = languageTag(episode.language);
 
   // Web markPlayingRow: the bar shows for the row being played even at 0;
   // any other row shows it only once something is actually heard.
@@ -125,17 +119,7 @@ export default function EpisodeRow({ episode, onDelete }: {
 
       <View style={{ alignItems: 'flex-end', gap: space.s1 }}>
         {!!episode.language && (
-          <View
-            testID="ep-lang"
-            style={{
-              borderRadius: radius.pill,
-              backgroundColor: tint.bg,
-              paddingVertical: 3,
-              paddingHorizontal: 10,
-            }}
-          >
-            <Text style={[t.meta, { color: tint.ink }]}>{language}</Text>
-          </View>
+          <Tag label={lang.label} bg={lang.bg} ink={lang.ink} style={{ alignSelf: 'flex-end' }} />
         )}
         <Text
           testID="ep-dur"

@@ -25,6 +25,9 @@ export default function ErrorCard({ job, onRestart, onClear }: {
   const resuming = kind === 'synthesis' && (job.chunks_done ?? 0) > 0;
   const message = job.error || 'Something went wrong.';
   const meta = spec.meta?.(job) ?? '';
+  // NaN on snapshots without the policy fields — only ever rendered for
+  // too_long, which always carries them.
+  const { longest, limit } = refusalMinutes(job);
 
   return (
     <View style={{
@@ -50,8 +53,8 @@ export default function ErrorCard({ job, onRestart, onClear }: {
           gap: 10, borderRadius: radius.md, backgroundColor: color.neutral100,
           paddingVertical: space.s3, paddingHorizontal: space.s4,
         }}>
-          <NumberRow label="Dieser Artikel" value={`rund ${refusalMinutes(job).longest} min`} />
-          <NumberRow label="Erlaubt" value={`${refusalMinutes(job).limit} min`} muted />
+          <NumberRow label="Dieser Artikel" value={`rund ${longest} min`} />
+          <NumberRow label="Erlaubt" value={`${limit} min`} muted />
         </View>
       )}
 

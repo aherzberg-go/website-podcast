@@ -42,7 +42,7 @@
 
 import { useRef, useState } from 'react';
 import { PanResponder, View, type LayoutChangeEvent } from 'react-native';
-import { color } from '../theme';
+import { color, radius } from '../theme';
 
 const BAR = 3;
 const GAP = 2;
@@ -170,5 +170,5 @@ const styles = {
     gap: GAP,
     overflow: 'hidden' as const,   // clips the last partial bar
   },
-  bar: { width: BAR, borderRadius: 999 },
+  bar: { width: BAR, borderRadius: radius.pill },
 };

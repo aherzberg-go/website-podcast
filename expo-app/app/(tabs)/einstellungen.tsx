@@ -10,13 +10,13 @@
 // in sync through the store with no wiring here.
 
 import { useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AskToggle from '../../components/AskToggle';
 import { Icon } from '../../components/Icon';
 import PrefsSheet from '../../components/PrefsSheet';
-import { euro } from '../../lib/format';
-import { LANGUAGE_LABELS, PERSONA_LABELS, usePrefs, MUTE_BELOW } from '../../lib/prefs';
-import { color, font, space, type as t } from '../../theme';
+import { LANGUAGE_LABELS, PERSONA_LABELS, usePrefs } from '../../lib/prefs';
+import { color, space, type as t } from '../../theme';
 
 // 1n's row groups: bg neutral-100, radius 24 (a canvas-only value, softer
 // than radius.card), rows min-height 52, separators at .08 — deliberately
@@ -39,8 +39,6 @@ export default function Einstellungen() {
   const voice = usePrefs((s) => s.voice);
   const language = usePrefs((s) => s.language);
   const persona = usePrefs((s) => s.persona);
-  const askAbove = usePrefs((s) => s.askAbove);
-  const set = usePrefs((s) => s.set);
 
   const [open, setOpen] = useState(false);
   const openSheet = () => setOpen(true);
@@ -56,7 +54,7 @@ export default function Einstellungen() {
           Einstellungen
         </Text>
 
-        <SectionHeader title="VOREINSTELLUNGEN" />
+        <SectionHeader title="Voreinstellungen" />
         <View style={GROUP}>
           <PrefRow label="Stimme" value={voice} onPress={openSheet} />
           <Separator />
@@ -65,21 +63,9 @@ export default function Einstellungen() {
           <PrefRow label="Stil" value={PERSONA_LABELS[persona]} onPress={openSheet} />
         </View>
 
-        <SectionHeader title="GELD" style={{ marginTop: space.s6 }} />
+        <SectionHeader title="Geld" style={{ marginTop: space.s6 }} />
         <View style={GROUP}>
-          <View style={[ROW, { gap: space.s3, paddingVertical: space.s2 }]}>
-            <Text style={[t.small, { flex: 1, color: color.text }]}>
-              {`Auch unter ${euro(MUTE_BELOW)} nach dem Preis fragen`}
-            </Text>
-            {/* Asking always = threshold 0; off restores the 0,25 € mute —
-                the PrefsSheet toggle's exact semantics. */}
-            <Switch
-              value={askAbove === 0}
-              onValueChange={(on) => set({ askAbove: on ? 0 : MUTE_BELOW })}
-              trackColor={{ false: color.neutral300, true: color.accent }}
-              thumbColor={color.bg}
-            />
-          </View>
+          <AskToggle style={[ROW, { paddingVertical: space.s2 }]} />
         </View>
       </ScrollView>
 
@@ -90,9 +76,8 @@ export default function Einstellungen() {
 
 function SectionHeader({ title, style }: { title: string; style?: TextStyle }) {
   return (
-    <Text style={[{
-      fontFamily: font.bodySemi, fontSize: 11, letterSpacing: 0.5,
-      color: color.neutral600,
+    <Text style={[t.overline, {
+      textTransform: 'uppercase', color: color.neutral600,
       marginBottom: space.s2, marginLeft: space.s4,
     }, style]}>{title}</Text>
   );

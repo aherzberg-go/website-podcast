@@ -3,11 +3,11 @@
 // the Sheet's "Fertig" only closes (web #prefs-sheet semantics, app.js:596-599).
 
 import type { JSX } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import AskToggle from './AskToggle';
 import Sheet from './Sheet';
-import { euro } from '../lib/format';
 import {
-  LANGUAGE_LABELS, LANGUAGES, MUTE_BELOW, PERSONA_LABELS, PERSONAS, usePrefs, VOICES,
+  LANGUAGE_LABELS, LANGUAGES, PERSONA_LABELS, PERSONAS, usePrefs, VOICES,
 } from '../lib/prefs';
 import { color, font, radius, space, type as t } from '../theme';
 
@@ -36,19 +36,7 @@ export default function PrefsSheet({ open, onClose }: { open: boolean; onClose: 
           onChange={(language) => prefs.set({ language })} />
         <Segmented label="Stil" options={PERSONA_OPTIONS} value={prefs.persona}
           onChange={(persona) => prefs.set({ persona })} />
-        {/* Asking always = threshold 0; switching off restores the MUTE_BELOW
-            mute (web drawAskLine semantics, app.js:553-561). */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s3 }}>
-          <Switch
-            value={prefs.askAbove === 0}
-            onValueChange={(on) => prefs.set({ askAbove: on ? 0 : MUTE_BELOW })}
-            trackColor={{ false: color.neutral300, true: color.accent }}
-            thumbColor={color.bg}
-          />
-          <Text style={[t.small, { flex: 1 }]}>
-            {`Auch unter ${euro(MUTE_BELOW)} nach dem Preis fragen`}
-          </Text>
-        </View>
+        <AskToggle />
       </View>
     </Sheet>
   );
@@ -62,10 +50,9 @@ function Segmented<V extends string>({ label, options, value, onChange }: {
 }) {
   return (
     <View>
-      <Text style={{
-        fontFamily: font.bodySemi, fontSize: 11, letterSpacing: 0.5,
+      <Text style={[t.overline, {
         textTransform: 'uppercase', color: color.neutral600, marginBottom: space.s2,
-      }}>{label}</Text>
+      }]}>{label}</Text>
       <View accessibilityRole="radiogroup" style={{
         flexDirection: 'row', backgroundColor: color.neutral200,
         borderRadius: radius.pill, padding: 3,

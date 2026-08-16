@@ -4,6 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import type { Language, Persona, Voice } from './api';
+import { color } from '../theme';
 
 const KEY = 'url-zu-podcast:prefs';
 
@@ -30,6 +31,23 @@ export const PERSONA_LABELS: Record<Persona, string> = {
 export const LANGUAGE_LABELS: Record<Language, string> = {
   de: 'Deutsch', en: 'English', fr: 'Français',
 };
+
+// How a language is named and coloured, in one table, so the library row and
+// the player's tag row cannot disagree (web LANGUAGE_TAGS, app.js:1399-1407):
+// de wears accent-2, en wears accent, fr and anything unknown the neutral tag.
+const LANGUAGE_TAGS: Record<Language, { label: string; bg: string; ink: string }> = {
+  de: { label: LANGUAGE_LABELS.de, bg: color.a2_100, ink: color.a2_800 },
+  en: { label: LANGUAGE_LABELS.en, bg: color.accent100, ink: color.accent800 },
+  fr: { label: LANGUAGE_LABELS.fr, bg: color.neutral200, ink: color.neutral800 },
+};
+
+// Unknown code → the code itself on the neutral tint (web languageTag,
+// app.js:1405-1407) — the ONE fallback rule; lib/filters derives its chip
+// label from this too.
+export function languageTag(code: string): { label: string; bg: string; ink: string } {
+  return LANGUAGE_TAGS[code as Language]
+    ?? { label: code, bg: color.neutral200, ink: color.neutral800 };
+}
 
 // Records stored before personas existed carry an empty persona. Empty means
 // the "Ausführlich" style, never "unknown" (web personaOf, app.js:1418-1420).

@@ -26,7 +26,7 @@ export default function MiniPlayer() {
           toggling then would poke the player mid-restore. Same gate as the
           player screen's transport, same dimming, no spinner. */}
       <Pressable onPress={toggle} disabled={!resumeReady} hitSlop={8} style={{
-        width: 40, height: 40, borderRadius: 999, backgroundColor: color.accent,
+        width: 40, height: 40, borderRadius: radius.pill, backgroundColor: color.accent,
         alignItems: 'center', justifyContent: 'center',
         opacity: resumeReady ? 1 : opacity.disabled,
       }}>
@@ -34,7 +34,7 @@ export default function MiniPlayer() {
       </Pressable>
       <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => router.push(`/folge/${episode.key}`)}>
         <Text numberOfLines={1} style={[t.title, { fontSize: 13 }]}>{episode.title}</Text>
-        <View style={{ height: 3, borderRadius: 999, backgroundColor: color.neutral300, marginTop: 5, overflow: 'hidden' }}>
+        <View style={{ height: 3, borderRadius: radius.pill, backgroundColor: color.neutral300, marginTop: 5, overflow: 'hidden' }}>
           <View style={{ height: 3, width: `${pct * 100}%`, backgroundColor: color.accent }} />
         </View>
       </Pressable>

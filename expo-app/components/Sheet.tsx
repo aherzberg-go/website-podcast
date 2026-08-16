@@ -16,7 +16,7 @@ export default function Sheet({ open, onClose, title, children }: {
         borderTopLeftRadius: 39.2, borderTopRightRadius: 39.2,
         paddingHorizontal: space.s4, paddingTop: space.s3, paddingBottom: 40,
       }}>
-        <View style={{ width: 38, height: 4, borderRadius: 999, backgroundColor: color.neutral400, alignSelf: 'center', marginBottom: space.s4 }} />
+        <View style={{ width: 38, height: 4, borderRadius: radius.pill, backgroundColor: color.neutral400, alignSelf: 'center', marginBottom: space.s4 }} />
         <View style={{ flexDirection: 'row', alignItems: 'baseline', marginBottom: space.s4 }}>
           <Text style={t.h2}>{title}</Text>
           <Pressable onPress={onClose} style={{ marginLeft: 'auto', minHeight: 36, paddingHorizontal: 12, justifyContent: 'center' }}>

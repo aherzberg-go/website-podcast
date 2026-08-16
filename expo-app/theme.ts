@@ -52,6 +52,9 @@ export const type = {
   small: { fontFamily: font.body, fontSize: 14, lineHeight: 22 },
   meta: { fontFamily: font.body, fontSize: 11.5, lineHeight: 16 },
   note: { fontFamily: font.body, fontSize: 12, lineHeight: 18 },
+  // The tiny group label over a settings section or a radio group. Color and
+  // uppercasing stay caller-side.
+  overline: { fontFamily: font.bodySemi, fontSize: 11, letterSpacing: 0.5, lineHeight: 14 },
 } as const;
 
 // Every tap target. 44 is the floor, not the target.

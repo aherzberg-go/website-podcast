@@ -10,18 +10,17 @@ import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Text, View } fr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { api, type Episode } from '../../lib/api';
-import { filtersFor, matchesFilter, summaryLine, type Filter } from '../../lib/filters';
+import { filterId, filtersFor, matchesFilter, sameFilter, summaryLine, type Filter } from '../../lib/filters';
 import { euro } from '../../lib/format';
 import { usePlayer } from '../../lib/player';
 import { usePositions } from '../../lib/positions';
-import { color, font, hit, radius, space, type as t } from '../../theme';
+import { color, radius, space, type as t } from '../../theme';
+import Button from '../../components/Button';
 import EpisodeRow from '../../components/EpisodeRow';
 
 const ALLE: Filter = { kind: 'all', value: '', label: 'Alle' };
 
-// Chips are compared by what they filter on, not by label or identity —
-// filtersFor() builds fresh objects on every fetch.
-const sameFilter = (a: Filter, b: Filter) => a.kind === b.kind && a.value === b.value;
+const RowGap = () => <View style={{ height: space.s3 }} />;
 
 export default function Bibliothek() {
   const insets = useSafeAreaInsets();
@@ -37,7 +36,7 @@ export default function Bibliothek() {
   const load = useCallback(async () => {
     let eps: Episode[];
     try {
-      eps = (await api.episodes()).episodes ?? [];
+      eps = (await api.episodes()).episodes;
     } catch {
       // The previous list is cleared, not kept: a stale list under a fresh
       // note would claim knowledge the app no longer has (web
@@ -127,7 +126,7 @@ export default function Bibliothek() {
                 const selected = sameFilter(f, activeFilter);
                 return (
                   <Pressable
-                    key={`${f.kind}:${f.value}`}
+                    key={filterId(f)}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
                     onPress={() => setActiveFilter(f)}
@@ -147,7 +146,7 @@ export default function Bibliothek() {
           )}
         </View>
       }
-      ItemSeparatorComponent={() => <View style={{ height: space.s3 }} />}
+      ItemSeparatorComponent={RowGap}
       renderItem={({ item }) => <EpisodeRow episode={item} onDelete={confirmRemoval} />}
       ListEmptyComponent={
         status === 'unreachable' ? (
@@ -179,18 +178,13 @@ export default function Bibliothek() {
                 />
               ))}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.navigate('/aufnehmen')}
-              style={{
-                marginTop: space.s6, minHeight: hit.primary, borderRadius: radius.pill,
-                backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center',
-              }}
-            >
-              <Text style={{ fontFamily: font.heading, fontSize: 16, color: color.bg }}>
-                Erste Folge aufnehmen
-              </Text>
-            </Pressable>
+            <View style={{ marginTop: space.s6 }}>
+              <Button
+                size="screen"
+                label="Erste Folge aufnehmen"
+                onPress={() => router.navigate('/aufnehmen')}
+              />
+            </View>
           </View>
         )
       }

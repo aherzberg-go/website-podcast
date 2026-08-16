@@ -12,7 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { api, type Job, type Language, type Persona, type Voice } from './api';
 import { OFFLINE } from './errors';
-import { MUTE_BELOW, usePrefs } from './prefs';
+import { MUTE_BELOW, personaOf, usePrefs } from './prefs';
 
 const POLL_MS = 1000;
 const AWAIT_POLL_MS = 10000;
@@ -130,16 +130,16 @@ export const useJob = create<JobState>()((set, get) => ({
   // it would silently no-op (url) or bounce as a 400 (voice). One home for
   // the rule, two callers: the error/cancelled cards restart UNFORCED with
   // the job's own params (web restartHandler, app.js:1005-1013); the player's
-  // "Neu synthetisieren" restarts FORCED and pins pre-persona records to
-  // 'voll' (web app.js:1871-1878).
+  // "Neu synthetisieren" restarts FORCED (web app.js:1871-1878). Persona is
+  // its own rule: an empty string is a pre-persona record and means 'voll' —
+  // personaOf's one home for that rule — while undefined is a synthetic
+  // snapshot that carries no params at all, so it falls back to the prefs.
   startFrom(source, force = false) {
     return get().start({
       url: source.url || undefined,
       voice: (source.voice || undefined) as Voice | undefined,
       language: (source.language || undefined) as Language | undefined,
-      persona: force
-        ? ((source.persona || 'voll') as Persona)
-        : ((source.persona || undefined) as Persona | undefined),
+      persona: source.persona !== undefined ? personaOf(source) : undefined,
       force,
     });
   },
@@ -193,6 +193,10 @@ export const useJob = create<JobState>()((set, get) => ({
 /* ---------- following a job (web app.js:672-764) -------------------------- */
 
 function attach(jobId: string) {
+  // A still-pending tick would poll the NEW id on the OLD chain: a
+  // resynthesis tapped while another job is followed must not leave the old
+  // chain armed next to the immediate poll below.
+  if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
   currentJobId = jobId;
   AsyncStorage.setItem(JOB_KEY, jobId).catch(() => {
     // Losing restore-after-kill is not worth failing the run for.

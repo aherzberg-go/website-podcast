@@ -49,7 +49,7 @@ export default function CostSheet({ job, onAnswer }: {
         <Text style={[t.small, { flex: 1, color: color.neutral800 }]}>
           {`Unter ${euro(MUTE_BELOW)} nicht mehr fragen`}
         </Text>
-        <Switch value={mute} onValueChange={setMute} trackColor={{ true: color.accent }} />
+        <Switch value={mute} onValueChange={setMute} trackColor={{ false: color.neutral300, true: color.accent }} />
       </View>
 
       <View style={{ marginTop: space.s4 }}>
