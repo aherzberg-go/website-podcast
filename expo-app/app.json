@@ -14,7 +14,8 @@
           "NSAllowsLocalNetworking": true
         },
         "NSLocalNetworkUsageDescription": "Die App spricht mit dem eigenen Backend im lokalen Netz."
-      }
+      },
+      "appleTeamId": "VTCH232JBV"
     },
     "android": {
       "adaptiveIcon": {
