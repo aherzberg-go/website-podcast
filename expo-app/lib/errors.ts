@@ -23,8 +23,20 @@ export type ErrorSpec = {
 
 // The message shown when a request never reached the server at all — English
 // on purpose, like every error message: the backend's detail strings are
-// English and shown verbatim, so the one browser-made message matches them.
-export const OFFLINE = 'Server not reachable. Is it still running?';
+// English and shown verbatim, so the one app-made message matches them.
+// Defined in lib/api.ts (the layer that throws it), re-exported here next to
+// the card that shows it, so both spellings are the same constant.
+export { OFFLINE } from './api';
+
+/** The two numbers the too_long refusal states, from the snapshot's own
+ *  policy fields. Longest is CEILed and the limit is ROUNDed, deliberately
+ *  and asymmetrically: an article refused by a hair would otherwise read
+ *  "bis zu 30 Minuten · Grenze 30 Minuten" and look wrongly refused. Used by
+ *  the meta line below AND the ErrorCard numbers box — one arithmetic. */
+export const refusalMinutes = (job: Pick<JobSnapshot, 'longest_seconds' | 'ceiling_seconds'>) => ({
+  longest: Math.ceil(job.longest_seconds / 60),
+  limit: Math.round(job.ceiling_seconds / 60),
+});
 
 export const ERRORS: Record<CardErrorKind, ErrorSpec> = {
   retrieval: {
@@ -60,12 +72,12 @@ export const ERRORS: Record<CardErrorKind, ErrorSpec> = {
     clearsUrl: true,
     noRetry: true,
     // How long this one would run to, against how long is allowed — both
-    // decided by the server and handed over in the snapshot. Longest is CEILed
-    // and the limit is ROUNDed, deliberately and asymmetrically: an article
-    // refused by a hair would otherwise read "bis zu 30 Minuten · Grenze 30
-    // Minuten" and look wrongly refused.
-    meta: (job) => `bis zu ${Math.ceil(job.longest_seconds / 60)} Minuten · `
-                 + `Grenze ${Math.round(job.ceiling_seconds / 60)} Minuten`,
+    // decided by the server and handed over in the snapshot (see
+    // refusalMinutes for the deliberate ceil-vs-round).
+    meta: (job) => {
+      const { longest, limit } = refusalMinutes(job);
+      return `bis zu ${longest} Minuten · Grenze ${limit} Minuten`;
+    },
   },
   synthesis: {
     tag: 'Synthese fehlgeschlagen',

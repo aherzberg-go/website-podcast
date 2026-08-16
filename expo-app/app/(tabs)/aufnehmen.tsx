@@ -17,11 +17,12 @@ import { useJob } from '../../lib/job';
 import { usePlayer } from '../../lib/player';
 import { prefsLine, usePrefs } from '../../lib/prefs';
 import { color, font, hit, opacity, radius, space, type as t } from '../../theme';
-import CostSheet from '../../components/CostSheet';
+import Button from '../../components/Button';
 import ErrorCard from '../../components/ErrorCard';
 import { Icon } from '../../components/Icon';
 import JobCard from '../../components/JobCard';
 import PrefsSheet from '../../components/PrefsSheet';
+import Tag from '../../components/Tag';
 
 export default function Aufnehmen() {
   const insets = useSafeAreaInsets();
@@ -33,7 +34,6 @@ export default function Aufnehmen() {
   const urlDraft = useJob((s) => s.urlDraft);
   const setUrlDraft = useJob((s) => s.setUrlDraft);
   const article = useJob((s) => s.article);
-  const approvalJob = useJob((s) => s.approvalJob);
 
   // Subscribed, not read once: the sheet changes these and the line under the
   // field has to follow along (web drawPrefsLine).
@@ -54,16 +54,9 @@ export default function Aufnehmen() {
     void useJob.getState().start(); // reads urlDraft and prefs itself
   };
 
-  // Unforced restart with the job's own params; a falsy field falls back to
-  // the form/prefs (web restartHandler). NEVER force from here.
-  const restart = (j: Job) => {
-    void useJob.getState().start({
-      url: j.url || undefined,
-      voice: j.voice || undefined,
-      language: j.language || undefined,
-      persona: j.persona || undefined,
-    });
-  };
+  // Unforced restart with the job's own params; the fallback mapping lives in
+  // the store (web restartHandler). NEVER force from here.
+  const restart = (j: Job) => void useJob.getState().startFrom(j);
 
   // Dismiss a card; some error kinds also empty the URL field (spec.clearsUrl).
   const clearWith = (clearsUrl: boolean) => {
@@ -120,6 +113,8 @@ export default function Aufnehmen() {
           borderWidth: 1,
           borderColor: formError !== null || blamesUrl ? color.error : color.divider,
           borderRadius: radius.pill,
+          // 0.7 is design 1i's explicit disabled-field treatment — deliberately
+          // NOT opacity.disabled, which is the dimmer look for controls.
           opacity: busy ? 0.7 : 1,
         }}
       />
@@ -129,18 +124,9 @@ export default function Aufnehmen() {
         <Text style={[t.note, { color: color.error, marginTop: space.s2 }]}>{formError}</Text>
       )}
 
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={submit}
-        style={{
-          marginTop: space.s4, minHeight: hit.primary, borderRadius: radius.pill,
-          backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center',
-          opacity: busy ? opacity.disabled : 1,
-        }}
-      >
-        <Text style={{ fontFamily: font.heading, fontSize: 16, color: color.bg }}>Start</Text>
-      </Pressable>
+      <View style={{ marginTop: space.s4 }}>
+        <Button size="screen" label="Start" onPress={submit} disabled={busy} />
+      </View>
 
       <Pressable
         accessibilityRole="button"
@@ -174,14 +160,7 @@ export default function Aufnehmen() {
         <View style={{ marginTop: space.s6, gap: space.s2 }}>
           <Text style={[t.h2, { color: color.text }]}>{article.title}</Text>
           {article.host !== '' && (
-            <View style={{
-              alignSelf: 'flex-start', borderRadius: radius.pill,
-              paddingVertical: 3, paddingHorizontal: 10, backgroundColor: color.neutral100,
-            }}>
-              <Text style={{ fontFamily: font.bodySemi, fontSize: 11, color: color.neutral800 }}>
-                {article.host}
-              </Text>
-            </View>
+            <Tag label={article.host} bg={color.neutral100} ink={color.neutral800} />
           )}
           <Text style={{ fontFamily: font.body, fontSize: 14, lineHeight: 24.5, color: color.neutral800 }}>
             {article.paragraph}
@@ -195,10 +174,9 @@ export default function Aufnehmen() {
       </Text>
 
       <PrefsSheet open={prefsOpen} onClose={() => setPrefsOpen(false)} />
-
-      {approvalJob && (
-        <CostSheet job={approvalJob} onAnswer={(p, m) => void useJob.getState().answer(p, m)} />
-      )}
+      {/* The cost sheet mounts in app/_layout.tsx, not here: a restored job
+          can be parked at awaiting before this tab is ever opened, and a
+          money question must not wait invisibly for a tab visit. */}
     </ScrollView>
   );
 }

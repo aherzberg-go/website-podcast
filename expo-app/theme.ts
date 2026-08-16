@@ -27,6 +27,8 @@ export const color = {
   // The design canvas is explicit about the error-card surface: "Fläche
   // #f4e5dd" (job cards 4e/4f) — not the web's computed color-mix value.
   errorFill: '#f4e5dd',
+  // color.error at 18% — the canvas's error tag.
+  errorTagBg: 'rgba(192,57,43,.18)',
 } as const;
 
 export const space = { s1: 4.4, s2: 8.8, s3: 13.2, s4: 17.6, s6: 26.4, s8: 35.2 } as const;

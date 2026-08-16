@@ -7,13 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
-// Virtual: lib/errors.ts is created by a parallel task; the sentinel string
-// is pinned in the plan, so the mock stands in whether or not the file exists.
-jest.mock('../errors', () => ({
-  OFFLINE: 'Server not reachable. Is it still running?',
-}), { virtual: true });
-
+// The real lib/errors.ts loads (it re-exports OFFLINE from api), so the api
+// mock must carry the sentinel. Literal on purpose — it pins the contract the
+// offline card matches on; an import here would make the assertion circular.
 jest.mock('../api', () => ({
+  OFFLINE: 'Server not reachable. Is it still running?',
   api: {
     process: jest.fn(),
     confirm: jest.fn(),

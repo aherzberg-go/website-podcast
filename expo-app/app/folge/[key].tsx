@@ -13,7 +13,9 @@ import { Pressable, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Play, Pause } from 'lucide-react-native';
 import { api, type Chapter, type Episode } from '../../lib/api';
+import { LANGUAGE_LABELS } from '../../lib/prefs';
 import { clock, longDate } from '../../lib/format';
+import { useJob } from '../../lib/job';
 import { SPEEDS, useEpisodePosition, usePlayer, useTransportBusy } from '../../lib/player';
 import { color, font, opacity, radius, space } from '../../theme';
 import Waveform from '../../components/Waveform';
@@ -75,7 +77,7 @@ export default function Folge() {
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.s4, paddingBottom: 60 }}>
         <View style={s.tagRow}>
-          <Text style={[s.tag, s.tagAccent2]}>{LANG[episode.language]}</Text>
+          <Text style={[s.tag, s.tagAccent2]}>{LANGUAGE_LABELS[episode.language] ?? episode.language}</Text>
           <Text style={[s.tag, s.tagNeutral]}>{episode.voice}</Text>
           <Text style={[s.tag, s.tagNeutral]}>{clock(episode.duration)}</Text>
         </View>
@@ -175,6 +177,23 @@ export default function Folge() {
           // Until then this is a plain, honest scroll. Do not fake it.
           <Text style={s.transcript}>{episode.text}</Text>
         )}
+
+        {/* The only path that buys speech again (REC-PLAYER §6): a FORCED job
+            with this episode's own parameters. Navigation first, then start —
+            the web's order (location.hash, then start). No approval UI here:
+            a forced job always parks at awaiting, so the sheet appears by
+            itself on the Aufnehmen screen. */}
+        <Pressable
+          onPress={() => {
+            router.push('/aufnehmen');
+            // The param mapping (incl. pre-persona records → voll) lives in
+            // the store; forced is the one flag this button owns.
+            void useJob.getState().startFrom(episode, true);
+          }}
+          style={s.resynth}
+        >
+          <Text style={s.resynthLabel}>Neu synthetisieren</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -196,7 +215,6 @@ function SkipGlyph({ seconds, back }: { seconds: number; back?: boolean }) {
 // Imported separately to keep the glyph readable.
 import { RotateCcw as RotateCcwIcon, RotateCw as RotateCwIcon } from 'lucide-react-native';
 
-const LANG: Record<string, string> = { de: 'Deutsch', en: 'English', fr: 'Français' };
 
 const s = StyleSheet.create({
   navRow: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
@@ -254,4 +272,8 @@ const s = StyleSheet.create({
     fontFamily: 'Figtree_400Regular', fontSize: 14, lineHeight: 24.5,
     color: color.neutral800, marginTop: space.s4,
   },
+
+  // Ghost button: no background, no border — just the accent label.
+  resynth: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: space.s6 },
+  resynthLabel: { fontFamily: font.heading, fontSize: 15, color: color.accent700 },
 });

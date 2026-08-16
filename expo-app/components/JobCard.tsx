@@ -11,10 +11,12 @@
 // separate component. This card returns null for it.
 
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { Job } from '../lib/api';
 import { count, duration, euro } from '../lib/format';
 import { color, font, radius, space, type as t } from '../theme';
+import Button from './Button';
+import Tag from './Tag';
 
 // mirrors config.TTS_CONCURRENCY
 const CONCURRENCY = 8;
@@ -67,12 +69,7 @@ function Head({ tagBg, tagInk, tag, line, meta, metaInk = color.neutral700 }: {
 }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s2 }}>
-      <View style={{
-        borderRadius: radius.pill, paddingVertical: 3, paddingHorizontal: 10,
-        backgroundColor: tagBg,
-      }}>
-        <Text style={{ fontFamily: font.bodySemi, fontSize: 11, color: tagInk }}>{tag}</Text>
-      </View>
+      <Tag label={tag} bg={tagBg} ink={tagInk} />
       <Text numberOfLines={1} style={[t.body, { flex: 1 }]}>{line}</Text>
       {meta ? (
         <Text style={{
@@ -166,42 +163,6 @@ function DecorativeWave({ seed }: { seed: string }) {
   );
 }
 
-function PrimaryButton({ label, onPress, testID }: {
-  label: string; onPress: () => void; testID: string;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{
-        minHeight: 48, borderRadius: radius.pill, backgroundColor: color.accent,
-        alignItems: 'center', justifyContent: 'center',
-      }}
-    >
-      <Text style={{ fontFamily: font.heading, fontSize: 15, color: color.bg }}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function GhostButton({ label, onPress, testID }: {
-  label: string; onPress: () => void; testID: string;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{
-        minHeight: 44, backgroundColor: 'transparent',
-        alignItems: 'center', justifyContent: 'center',
-      }}
-    >
-      <Text style={{ fontFamily: font.heading, fontSize: 15, color: color.accent700 }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const footText = { fontFamily: font.body, fontSize: 11.5, color: color.neutral700 } as const;
 
 // ---------------------------------------------------------------- states
@@ -281,8 +242,8 @@ function Done({ job, onListen, onClear }: {
       {/* Full bar, no track — the run is over. */}
       <View style={{ height: 8, borderRadius: radius.pill, backgroundColor: color.a2_500 }} />
       <DecorativeWave seed={job.audio_id || 'x'} />
-      <PrimaryButton testID="job-listen" label="Anhören" onPress={() => onListen(job.audio_id!)} />
-      <GhostButton testID="job-clear" label="Neue URL" onPress={onClear} />
+      <Button testID="job-listen" label="Anhören" onPress={() => onListen(job.audio_id!)} />
+      <Button testID="job-clear" variant="ghost" label="Neue URL" onPress={onClear} />
       <Text style={{ fontFamily: font.body, fontSize: 12, color: color.a2_700 }}>
         In der Bibliothek gespeichert
       </Text>
@@ -303,8 +264,8 @@ function Cancelled({ job, onRestart, onClear }: {
         Der abgerufene Text bleibt im Cache. Dieselbe URL noch einmal zu
         starten kostet nichts für den Text — nur die Stimme wäre neu.
       </Text>
-      <PrimaryButton testID="job-restart" label="Doch synthetisieren" onPress={() => onRestart(job)} />
-      <GhostButton testID="job-clear" label="Andere URL" onPress={onClear} />
+      <Button testID="job-restart" label="Doch synthetisieren" onPress={() => onRestart(job)} />
+      <Button testID="job-clear" variant="ghost" label="Andere URL" onPress={onClear} />
     </Card>
   );
 }

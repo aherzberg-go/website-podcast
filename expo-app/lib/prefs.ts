@@ -7,13 +7,19 @@ import type { Language, Persona, Voice } from './api';
 
 const KEY = 'url-zu-podcast:prefs';
 
+// The "don't ask under this" threshold, mirrored from the web's MUTE_BELOW
+// (app.js:88): what "nicht mehr fragen" sets askAbove to, and the amount both
+// sheets name in their toggle labels.
+export const MUTE_BELOW = 0.25;
+
 // What the app currently offers. restore() checks stored values against
 // these: a value the app no longer offers is IGNORED, never applied blindly —
 // the web rule (app.js restorePrefs), where an unknown radio value would
 // leave nothing checked and start() would read null.value.
-const VOICES: readonly Voice[] = ['Iapetus', 'Umbriel'];
-const LANGUAGES: readonly Language[] = ['de', 'en', 'fr'];
-const PERSONAS: readonly Persona[] = ['voll', 'kurz', 'begeistert'];
+// Exported so the prefs sheet derives its option rows from the same lists.
+export const VOICES: readonly Voice[] = ['Iapetus', 'Umbriel'];
+export const LANGUAGES: readonly Language[] = ['de', 'en', 'fr'];
+export const PERSONAS: readonly Persona[] = ['voll', 'kurz', 'begeistert'];
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);

@@ -5,11 +5,13 @@
 // skinned per design canvas 4e/4f.
 
 import { useState } from 'react';
-import { Pressable, Text, View, type TextStyle } from 'react-native';
+import { Text, View, type TextStyle } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import type { Job } from '../lib/api';
-import { specFor } from '../lib/errors';
+import { refusalMinutes, specFor } from '../lib/errors';
 import { color, font, radius, space, type as t } from '../theme';
+import Button from './Button';
+import Tag from './Tag';
 
 // The 13px tabular line the head's meta and the numbers box share.
 const num: TextStyle = { fontFamily: font.body, fontSize: 13, fontVariant: ['tabular-nums'] };
@@ -30,13 +32,7 @@ export default function ErrorCard({ job, onRestart, onClear }: {
       backgroundColor: color.errorFill,
     }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s2 }}>
-        <View style={{
-          alignSelf: 'flex-start', borderRadius: radius.pill,
-          paddingVertical: 3, paddingHorizontal: 10,
-          backgroundColor: 'rgba(192,57,43,.18)',
-        }}>
-          <Text style={{ fontFamily: font.bodySemi, fontSize: 11, color: color.errorInk }}>{spec.tag}</Text>
-        </View>
+        <Tag label={spec.tag} bg={color.errorTagBg} ink={color.errorInk} />
         {meta !== '' && (
           <Text style={[num, { color: color.neutral700, textAlign: 'right', flexShrink: 1 }]}>{meta}</Text>
         )}
@@ -48,13 +44,14 @@ export default function ErrorCard({ job, onRestart, onClear }: {
 
       {kind === 'too_long' && (
         // Both numbers quoted from the snapshot, never re-derived: the length
-        // policy is the server's, the card only states it.
+        // policy is the server's, the card only states it (refusalMinutes is
+        // the one place that turns the two policy fields into minutes).
         <View style={{
           gap: 10, borderRadius: radius.md, backgroundColor: color.neutral100,
           paddingVertical: space.s3, paddingHorizontal: space.s4,
         }}>
-          <NumberRow label="Dieser Artikel" value={`rund ${Math.ceil(job.longest_seconds / 60)} min`} />
-          <NumberRow label="Erlaubt" value={`${Math.round(job.ceiling_seconds / 60)} min`} muted />
+          <NumberRow label="Dieser Artikel" value={`rund ${refusalMinutes(job).longest} min`} />
+          <NumberRow label="Erlaubt" value={`${refusalMinutes(job).limit} min`} muted />
         </View>
       )}
 
@@ -65,8 +62,8 @@ export default function ErrorCard({ job, onRestart, onClear }: {
       <View style={{ gap: space.s2 }}>
         {spec.copy && <CopyButton message={message} />}
         {!spec.noRetry && (
-          <Btn
-            kind={resuming ? 'primary' : spec.copy ? 'ghost' : 'secondary'}
+          <Button
+            variant={resuming ? 'primary' : spec.copy ? 'ghost' : 'secondary'}
             label={resuming ? `Ab Chunk ${(job.chunks_done ?? 0) + 1} fortsetzen` : 'Erneut versuchen'}
             onPress={() => onRestart(job)}
           />
@@ -74,8 +71,8 @@ export default function ErrorCard({ job, onRestart, onClear }: {
         {spec.dismiss !== '' && (
           // Promoted to primary when there is no retry beside it: a card whose
           // only action is a ghost button reads as having no way forward.
-          <Btn
-            kind={spec.noRetry ? 'primary' : 'ghost'}
+          <Button
+            variant={spec.noRetry ? 'primary' : 'ghost'}
             label={spec.dismiss}
             onPress={() => onClear(!!spec.clearsUrl)}
           />
@@ -92,8 +89,7 @@ export default function ErrorCard({ job, onRestart, onClear }: {
 function CopyButton({ message }: { message: string }) {
   const [label, setLabel] = useState('Befehl kopieren');
   return (
-    <Btn
-      kind="primary"
+    <Button
       label={label}
       onPress={async () => {
         const command = (message.match(/gcloud .*/) || [''])[0];
@@ -118,30 +114,3 @@ function NumberRow({ label, value, muted }: { label: string; value: string; mute
   );
 }
 
-function Btn({ kind, label, onPress }: {
-  kind: 'primary' | 'secondary' | 'ghost';
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={{
-        minHeight: kind === 'primary' ? 48 : 44,
-        borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: kind === 'primary' ? color.accent : 'transparent',
-        borderWidth: kind === 'secondary' ? 1 : 0,
-        borderColor: kind === 'secondary' ? color.divider : 'transparent',
-      }}
-    >
-      <Text style={{
-        fontFamily: font.heading, fontSize: 15,
-        color: kind === 'primary' ? color.bg : kind === 'ghost' ? color.accent700 : color.text,
-      }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}

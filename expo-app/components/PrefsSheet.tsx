@@ -6,51 +6,47 @@ import type { JSX } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import Sheet from './Sheet';
 import { euro } from '../lib/format';
-import { LANGUAGE_LABELS, PERSONA_LABELS, usePrefs } from '../lib/prefs';
-import type { Language, Persona, Voice } from '../lib/api';
+import {
+  LANGUAGE_LABELS, LANGUAGES, MUTE_BELOW, PERSONA_LABELS, PERSONAS, usePrefs, VOICES,
+} from '../lib/prefs';
 import { color, font, radius, space, type as t } from '../theme';
 
-const VOICES: ReadonlyArray<{ value: Voice; label: string }> = [
-  { value: 'Iapetus', label: 'Iapetus' },
-  { value: 'Umbriel', label: 'Umbriel' },
-];
+// The option rows, derived from the one place that says what the app offers
+// (lib/prefs) plus the label tables — never a second hand-kept list.
+const VOICE_OPTIONS = VOICES.map((value) => ({ value, label: value }));
 
-const LANGUAGES: ReadonlyArray<{ value: Language; label: string }> = ([
-  'de', 'en', 'fr',
-] as const).map((value) => ({ value, label: LANGUAGE_LABELS[value] }));
+const LANGUAGE_OPTIONS = LANGUAGES.map((value) => ({ value, label: LANGUAGE_LABELS[value] }));
 
 // The middle label is deliberately the SHORT "Kurz", not PERSONA_LABELS.kurz
 // ("Kurzfassung") — three options must fit one 390px row. The web frontend
 // makes the same exception (index.html:257-260); everywhere else shows the
 // long label.
-const PERSONAS: ReadonlyArray<{ value: Persona; label: string }> = [
-  { value: 'voll', label: PERSONA_LABELS.voll },
-  { value: 'kurz', label: 'Kurz' },
-  { value: 'begeistert', label: PERSONA_LABELS.begeistert },
-];
+const PERSONA_OPTIONS = PERSONAS.map((value) => ({
+  value, label: value === 'kurz' ? 'Kurz' : PERSONA_LABELS[value],
+}));
 
 export default function PrefsSheet({ open, onClose }: { open: boolean; onClose: () => void }): JSX.Element {
   const prefs = usePrefs();
   return (
     <Sheet open={open} onClose={onClose} title="Feineinstellung">
       <View style={{ gap: space.s4 }}>
-        <Segmented label="Stimme" options={VOICES} value={prefs.voice}
+        <Segmented label="Stimme" options={VOICE_OPTIONS} value={prefs.voice}
           onChange={(voice) => prefs.set({ voice })} />
-        <Segmented label="Ausgabesprache" options={LANGUAGES} value={prefs.language}
+        <Segmented label="Ausgabesprache" options={LANGUAGE_OPTIONS} value={prefs.language}
           onChange={(language) => prefs.set({ language })} />
-        <Segmented label="Stil" options={PERSONAS} value={prefs.persona}
+        <Segmented label="Stil" options={PERSONA_OPTIONS} value={prefs.persona}
           onChange={(persona) => prefs.set({ persona })} />
-        {/* Asking always = threshold 0; switching off restores the 0,25 €
+        {/* Asking always = threshold 0; switching off restores the MUTE_BELOW
             mute (web drawAskLine semantics, app.js:553-561). */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s3 }}>
           <Switch
             value={prefs.askAbove === 0}
-            onValueChange={(on) => prefs.set({ askAbove: on ? 0 : 0.25 })}
+            onValueChange={(on) => prefs.set({ askAbove: on ? 0 : MUTE_BELOW })}
             trackColor={{ false: color.neutral300, true: color.accent }}
             thumbColor={color.bg}
           />
           <Text style={[t.small, { flex: 1 }]}>
-            {`Auch unter ${euro(0.25)} nach dem Preis fragen`}
+            {`Auch unter ${euro(MUTE_BELOW)} nach dem Preis fragen`}
           </Text>
         </View>
       </View>

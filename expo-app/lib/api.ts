@@ -3,6 +3,13 @@
 
 const BASE = process.env.EXPO_PUBLIC_API_BASE ?? 'http://localhost:8000';
 
+// The shared transport sentinel: thrown here whenever a request never got a
+// usable answer, matched verbatim by lib/job.ts to pick the offline card, and
+// re-exported by lib/errors.ts next to that card's copy. Same string as the
+// web's OFFLINE (app.js:86) — English on purpose, like the backend's detail
+// strings it stands in for.
+export const OFFLINE = 'Server not reachable. Is it still running?';
+
 export type Voice = 'Iapetus' | 'Umbriel';
 export type Language = 'de' | 'en' | 'fr';
 export type Persona = 'voll' | 'kurz' | 'begeistert';
@@ -67,15 +74,14 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     // A network-level failure throws the native fetch error ("fetch failed:
     // UnexpectedException…"), which must never reach the user. The web wraps
-    // this into its OFFLINE sentinel (app.js postJson) — same string as
-    // errors.OFFLINE, and lib/job.ts matches on it to pick the offline card.
-    throw new Error('Server not reachable. Is it still running?');
+    // this into its OFFLINE sentinel (app.js postJson).
+    throw new Error(OFFLINE);
   }
   if (!res.ok) {
     // The backend's detail strings are written to be shown verbatim
     // (backend/errors.py). Do not rewrite them, do not translate them.
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? 'Server not reachable. Is it still running?');
+    throw new Error(body.detail ?? OFFLINE);
   }
   return res.json();
 }

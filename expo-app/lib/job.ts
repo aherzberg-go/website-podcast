@@ -12,7 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { api, type Job, type Language, type Persona, type Voice } from './api';
 import { OFFLINE } from './errors';
-import { usePrefs } from './prefs';
+import { MUTE_BELOW, usePrefs } from './prefs';
 
 const POLL_MS = 1000;
 const AWAIT_POLL_MS = 10000;
@@ -20,8 +20,6 @@ const AWAIT_POLL_MS = 10000;
 // tabs, and being killed by the OS is its normal end, so the id must survive
 // a restart or every backgrounded run would lose its card.
 const JOB_KEY = 'url-zu-podcast:job';
-// What "nicht mehr fragen" sets the threshold to (web MUTE_BELOW, app.js:88).
-export const MUTE_BELOW = 0.25;
 
 // The backend's literal 404 detail for a job the server no longer holds
 // (backend/main.py). api.json throws it verbatim, so it doubles as the
@@ -39,6 +37,12 @@ type JobState = {
   start: (opts?: {
     url?: string; voice?: Voice; language?: Language; persona?: Persona; force?: boolean;
   }) => Promise<void>;
+  /** Restart from a Job snapshot or an Episode record. Owns the ||-undefined
+   *  fallback mapping (web restartHandler / Neu synthetisieren). */
+  startFrom: (
+    source: { url?: string; voice?: string; language?: string; persona?: string },
+    force?: boolean,
+  ) => Promise<void>;
   answer: (proceed: boolean, mute: boolean) => Promise<void>;
   clear: () => void;
   restore: () => Promise<void>;
@@ -46,7 +50,7 @@ type JobState = {
 
 /* ---------- module-level lifecycle state (web app.js:73-92) --------------- */
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let pollEvery = POLL_MS;
 let currentJobId: string | null = null;
 // One answer per job: guards a double tap, and the silent auto-approve,
@@ -121,6 +125,25 @@ export const useJob = create<JobState>()((set, get) => ({
     attach(payload.job_id);
   },
 
+  // The || undefined mapping is load-bearing policy, not glue: start() falls
+  // back with ??, so an empty string would NOT fall back to the form/prefs —
+  // it would silently no-op (url) or bounce as a 400 (voice). One home for
+  // the rule, two callers: the error/cancelled cards restart UNFORCED with
+  // the job's own params (web restartHandler, app.js:1005-1013); the player's
+  // "Neu synthetisieren" restarts FORCED and pins pre-persona records to
+  // 'voll' (web app.js:1871-1878).
+  startFrom(source, force = false) {
+    return get().start({
+      url: source.url || undefined,
+      voice: (source.voice || undefined) as Voice | undefined,
+      language: (source.language || undefined) as Language | undefined,
+      persona: force
+        ? ((source.persona || 'voll') as Persona)
+        : ((source.persona || undefined) as Persona | undefined),
+      force,
+    });
+  },
+
   // web answer() (app.js:827-847). The card is never changed optimistically:
   // the next poll renders whatever actually happened.
   async answer(proceed, mute) {
@@ -174,23 +197,37 @@ function attach(jobId: string) {
   AsyncStorage.setItem(JOB_KEY, jobId).catch(() => {
     // Losing restore-after-kill is not worth failing the run for.
   });
-  setPollRate(POLL_MS);
-  void poll();
+  pollEvery = POLL_MS;
+  void runPoll();   // one immediate poll; runPoll arms the chain after it
 }
 
-/* Re-arm the poll only when the cadence actually changes, so the common case —
-   every poll of a running job — does not tear down and rebuild the timer. */
+/* The poll is a chained timeout, not an interval: the next tick is armed only
+   after the previous request COMPLETES, so a slow /status on a mobile link or
+   a cold-starting Cloud Run never stacks concurrent requests (the web's
+   setInterval accepts that overlap; a phone's network makes it visible). */
 function setPollRate(ms: number) {
-  if (pollTimer !== null && pollEvery === ms) return;
+  if (pollEvery === ms) return;
   pollEvery = ms;
-  if (pollTimer !== null) clearInterval(pollTimer);
-  pollTimer = setInterval(() => void poll(), ms);
+  // A pending wait re-arms at the new cadence (the web goes back to 1 s the
+  // moment an approval is answered); an in-flight poll picks it up on re-arm.
+  if (pollTimer !== null) armNext();
+}
+
+function armNext() {
+  if (currentJobId === null) return;
+  if (pollTimer !== null) clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => { pollTimer = null; void runPoll(); }, pollEvery);
+}
+
+async function runPoll() {
+  await poll();   // never rejects — every failure path is caught inside
+  armNext();      // re-arm only after completion; release() cleared currentJobId if the job ended
 }
 
 /* Stop following the job and hand the form back. No caller ever wants one
    without the other. The snapshot stays — the done/error card remains. */
 function release() {
-  if (pollTimer !== null) clearInterval(pollTimer);
+  if (pollTimer !== null) clearTimeout(pollTimer);
   pollTimer = null;
   currentJobId = null;
   AsyncStorage.removeItem(JOB_KEY).catch(() => {});

@@ -5,12 +5,13 @@
 // checkbox (app.js answer()).
 
 import { useState } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 import Sheet from './Sheet';
+import Button from './Button';
 import { count, estimatedMinutes, euro } from '../lib/format';
-import { personaLabel, personaOf } from '../lib/prefs';
+import { MUTE_BELOW, personaLabel, personaOf } from '../lib/prefs';
 import type { Job } from '../lib/api';
-import { color, font, hit, radius, space, type as t } from '../theme';
+import { color, radius, space, type as t } from '../theme';
 
 export default function CostSheet({ job, onAnswer }: {
   job: Job;
@@ -46,28 +47,15 @@ export default function CostSheet({ job, onAnswer }: {
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s3, marginTop: space.s4 }}>
         <Text style={[t.small, { flex: 1, color: color.neutral800 }]}>
-          {`Unter ${euro(0.25)} nicht mehr fragen`}
+          {`Unter ${euro(MUTE_BELOW)} nicht mehr fragen`}
         </Text>
         <Switch value={mute} onValueChange={setMute} trackColor={{ true: color.accent }} />
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => onAnswer(true, mute)}
-        style={{
-          marginTop: space.s4, minHeight: hit.primary, borderRadius: radius.pill,
-          backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center',
-        }}
-      >
-        <Text style={{ fontFamily: font.heading, fontSize: 16, color: color.bg }}>Synthetisieren</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => onAnswer(false, mute)}
-        style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <Text style={{ fontFamily: font.heading, fontSize: 15, color: color.accent700 }}>Abbrechen</Text>
-      </Pressable>
+      <View style={{ marginTop: space.s4 }}>
+        <Button size="screen" label="Synthetisieren" onPress={() => onAnswer(true, mute)} />
+      </View>
+      <Button variant="ghost" label="Abbrechen" onPress={() => onAnswer(false, mute)} />
     </Sheet>
   );
 }
