@@ -70,21 +70,30 @@ Step 5, `docs/superpowers/plans/2026-08-09-step-6-mobile.md` for the mobile
 shell (Step 6, landed 2026-08-09), and `implementation-notes.md` for what was
 learned while building them.
 
-**A native Expo/React Native app is the next step, and both of its risky
-assumptions are now proven** (2026-08-15). Nothing is built yet — these were
-throwaway spikes, both deleted or deletable, with the results in their plans:
+**The native Expo app is built** (2026-08-16): `expo-app/` is a runnable
+project with full behavioural parity to the mobile web app — the job flow with
+every card state and the money gate, the library with derived filters and
+per-episode progress, the player with resume/speed/chapters/re-synthesis, all
+verified on the iOS simulator against a local backend without spending
+anything. The plan was
+`docs/superpowers/plans/2026-08-15-expo-mobile-port.md` (behaviour extracted
+into `docs/superpowers/specs/2026-08-15-expo-port-recon.md`); `expo-app/README.md`
+says how to run it. **What remains is the owner's device pass** —
+`docs/superpowers/specs/2026-08-16-expo-device-handback.md` lists it: the lock
+screen (unprovable on the simulator) and one deliberately paid end-to-end run.
+
+The two spikes that de-risked this are closed, their verdicts in their plans:
 
 - `docs/superpowers/plans/2026-08-15-spike-1-background-audio.md` — `expo-audio`
   does give background playback and working lock-screen controls on a real
-  iPhone, streaming from this project's own `/audio/{key}`. That was the whole
-  reason Expo was chosen over a PWA, so it was tested first.
+  iPhone, streaming from this project's own `/audio/{key}`.
 - `docs/superpowers/plans/2026-08-15-spike-2-async-storage.md` — `AsyncStorage`
   holds playback position and speed, including across a full app kill and a
   pause pressed on the lock screen.
 
-`docs/superpowers/specs/2026-08-15-expo-mobile-transition-brief.md` is the
-orientation for that work — but it predates both spikes and still describes
-them as pending, so read the two plans above for what is actually settled.
+`docs/superpowers/specs/2026-08-15-expo-mobile-transition-brief.md` predates
+both the spikes and the build; read the plans above and the port plan for what
+is settled.
 
 Signing in to the **deployed** backend is the remaining open question, and it is
 research rather than a blocker: the app talks to a laptop on the LAN today. See
@@ -92,14 +101,17 @@ research rather than a blocker: the app talks to a laptop on the LAN today. See
 `docs/superpowers/specs/2026-08-15-mobile-auth-recommendation.md` for the
 answer.
 
-**One rule from Spike 2 that whoever builds the mobile player must not lose:
-gate the position *writer*, not just the resume.** On the web, reading the
-stored position is instant, so `startEpisode` can seek before anything else
-happens. On the phone the read is a promise, and while it is in flight the
-player honestly reports `currentTime = 0`. An ungated "remember where we are"
-writer fires in that window and saves that `0` over the position it is about
-to restore — silently erasing how far the listener got. Both the throttled
-write and the write-on-pause need the same gate the play button has.
+**One rule from Spike 2 that the mobile player must not lose: gate the
+position *writer*, not just the resume.** On the web, reading the stored
+position is instant, so `startEpisode` can seek before anything else happens.
+On the phone the read is a promise, and while it is in flight the player
+honestly reports `currentTime = 0`. An ungated "remember where we are" writer
+fires in that window and saves that `0` over the position it is about to
+restore — silently erasing how far the listener got. This is implemented (and
+test-pinned) in `expo-app/lib/player.ts`: both writers early-return until
+`resumeReady`, and every `load()` re-checks a generation counter after each
+await so two quick taps on different episodes cannot file one episode's
+positions under the other's key. Do not weaken either guard.
 
 ```bash
 uv sync                                        # install

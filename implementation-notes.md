@@ -44,6 +44,29 @@ deviations from the mobile web app, decided at plan time:**
   build — expo-router pulls them in transitively. Removing them for real means
   leaving expo-router; not worth it.
 
+**Wave 4/5 additions:**
+
+- **A restored, still-running job is invisible until the Aufnehmen tab is
+  opened.** The price question itself always surfaces (the cost sheet mounts
+  at the root since wave 4 — a cold start with a parked job asks immediately,
+  wherever you are). But a job that is past the gate and synthesizing shows
+  its card only on Aufnehmen — and if you have set "unter 0,25 € nicht mehr
+  fragen", a restored parked job can auto-approve and start spending while you
+  sit in the Bibliothek. The web behaves the same way after a reload on
+  another tab, so this is shared, not new — but on a phone it is easier to hit.
+  The design already drew the remedy (a dot on the Aufnehmen tab while a job
+  runs, screen 1i); it was dropped as a design extra. One to revisit.
+- **Delete-episode consistency (stop player + forget position) lives in the
+  library screen**, the only delete entry point. If a second one is ever added
+  (delete from the player, swipe-to-delete returning), move the
+  server-first-delete → stop-if-current → forget sequence into a lib first —
+  a missed "forget" makes a re-synthesized episode start mid-way and never
+  show under "Ungehört", silently.
+- Fixed during wave-4 review, user-visible: the player screen's language tag
+  was hard-coded to the German green — an English episode wore the wrong
+  color there while the library showed the right one. One shared language
+  table now serves both (as on the web).
+
 ### D0 — Mobile auth handoff answered, not built (2026-08-15)
 
 **Plan expectation:** `specs/2026-08-15-mobile-auth-handoff.md` is a research
